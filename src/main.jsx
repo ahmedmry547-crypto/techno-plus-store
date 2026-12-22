@@ -1,0 +1,25 @@
+import { createRoot } from 'react-dom/client';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import Shell from './components/Shell';
+import Home, { Apps } from './pages/Home';
+import AppDetails from './pages/AppDetails';
+import Favorites from './pages/Favorites';
+import Submit from './pages/Submit';
+import NotFound from './pages/NotFound';
+import './index.css';
+
+const router = createBrowserRouter([
+  {
+    element: <Shell />,
+    children: [
+      { path: '/', element: <Home /> },
+      { path: '/apps', element: <Apps /> },
+      { path: '/app/:slug', element: <AppDetails /> },
+      { path: '/favorites', element: <Favorites /> },
+      { path: '/submit', element: <Submit /> },
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+]);
+
+createRoot(document.getElementById('root')).render(<RouterProvider router={router} />);

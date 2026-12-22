@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+    --c-base: 7 9 15;
+    --c-card: 14 19 29;
+    --c-panel: 21 28 42;
+    --c-ink: 241 245 249;
+    --c-mute: 148 160 180;
+    --c-line: rgba(255, 255, 255, 0.08);
+    color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+    --c-base: 245 247 251;
+    --c-card: 255 255 255;
+    --c-panel: 235 240 248;
+    --c-ink: 15 23 42;
+    --c-mute: 71 85 105;
+    --c-line: rgba(15, 23, 42, 0.12);
+    color-scheme: light;
+}
+
+body {
+    @apply bg-base text-ink font-sans antialiased transition-colors duration-200;
+}
+
+:focus-visible {
+    @apply outline outline-2 outline-cy outline-offset-2;
+}
+
+@layer components {
+    .box {
+        @apply bg-card border border-line rounded-2xl;
+    }
+
+    .btn {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl bg-em px-5 py-3 font-bold text-slate-950 transition hover:brightness-110;
+    }
+
+    .field {
+        @apply w-full rounded-xl border border-line bg-panel px-4 py-3 text-sm text-ink placeholder:text-mute;
+    }
+
+    .chip {
+        @apply shrink-0 rounded-full border border-line px-4 py-1.5 text-sm text-mute transition;
+    }
+
+    .chip-on {
+        @apply border-em/50 bg-em/10 text-em;
+    }
+
+    .h2 {
+        @apply mb-4 text-xl font-bold;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+    }
+}

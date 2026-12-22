@@ -1,0 +1,529 @@
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import {
+  ShieldCheck,
+  Download,
+  MessageCircle,
+  Star,
+  X,
+  Play,
+  ChevronRight,
+  ChevronLeft,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { apps, STORE_WA } from '../data/mockApps';
+import { useLocal, rating, num, wa, getYouTubeEmbed } from '../lib/store';
+import { Icon, N, FavButton } from '../components/ui';
+import NotFound from './NotFound';
+
+export default function Route() {
+  const { slug } = useParams();
+  const app = apps.find((a) => a.slug === slug);
+  return app ? <Details key={slug} app={app} /> : <NotFound />;
+}
+
+const Shot = ({ s, color, big }) => (
+  <div
+    className={`grid aspect-[9/16] place-items-center overflow-hidden rounded-xl border border-line bg-panel ${big ? 'h-[78vh] select-none' : 'w-40'
+      }`}
+  >
+    {s.src ? (
+      <img src={s.src} alt={s.title} draggable={false} className="h-full w-full object-cover" />
+    ) : (
+      <span className="border-b-2 pb-1 text-sm" style={{ borderColor: color }}>
+        {s.title}
+      </span>
+    )}
+  </div>
+);
+
+function VideoModal({ video, onClose }) {
+  const yt = getYouTubeEmbed(video.url);
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4"
+    >
+      <button
+        autoFocus
+        onClick={onClose}
+        aria-label="إغلاق"
+        className="absolute end-4 top-6 grid h-10 w-10 place-items-center rounded-full bg-panel text-white"
+      >
+        <X />
+      </button>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm overflow-hidden rounded-2xl border border-line bg-black sm:max-w-md"
+      >
+        {yt ? (
+          <iframe
+            src={yt}
+            title={video.title || 'فيديو التطبيق'}
+            className="aspect-[9/16] w-full max-h-[82vh]"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+          />
+        ) : (
+          <video
+            src={video.url}
+            poster={video.poster || undefined}
+            controls
+            autoPlay
+            playsInline
+            className="max-h-[82vh] w-full"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Details({ app }) {
+  const [extra, setExtra] = useLocal(`reviews:${app.slug}`, []);
+  const [dl, setDl] = useLocal(`dl:${app.slug}`, 0);
+  const [zoomIdx, setZoomIdx] = useState(null); // null | number | 'icon'
+  const [videoOpen, setVideoOpen] = useState(false);
+  const [touchStart, setTouchStart] = useState(null);
+  const [note, setNote] = useState('');
+  const [stars, setStars] = useState(0);
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const [editingIdx, setEditingIdx] = useState(null);
+
+  const r = rating(app, extra);
+  const hasVideo = Boolean(app.video && app.video.url);
+  const shots = app.screenshots;
+
+  const openZoom = (idx) => {
+    setZoomIdx(idx);
+    history.pushState({ tpModal: 'shot' }, '');
+  };
+  const openVideo = () => {
+    setVideoOpen(true);
+    history.pushState({ tpModal: 'video' }, '');
+  };
+  const closeModal = () => {
+    setZoomIdx(null);
+    setVideoOpen(false);
+    if (history.state?.tpModal) history.back();
+  };
+  const nextShot = () => {
+    if (typeof zoomIdx === 'number' && shots.length > 0) setZoomIdx((zoomIdx + 1) % shots.length);
+  };
+  const prevShot = () => {
+    if (typeof zoomIdx === 'number' && shots.length > 0) setZoomIdx((zoomIdx - 1 + shots.length) % shots.length);
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') closeModal();
+      if (e.key === 'ArrowLeft') nextShot();
+      if (e.key === 'ArrowRight') prevShot();
+    };
+    const onPop = () => {
+      setZoomIdx(null);
+      setVideoOpen(false);
+    };
+    addEventListener('keydown', onKey);
+    addEventListener('popstate', onPop);
+    return () => {
+      removeEventListener('keydown', onKey);
+      removeEventListener('popstate', onPop);
+    };
+  }, [zoomIdx, shots.length]);
+
+  const download = () => {
+    setDl(dl + 1);
+    if (app.apkUrl) location.assign(app.apkUrl);
+    else setNote('جاري تجهيز رابط الـ APK المباشر لهذا التطبيق.');
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (!stars) return setNote('اختر عدد النجوم أولًا.');
+    const entry = { name: name.trim() || 'زائر', stars, text: text.trim() };
+    if (editingIdx !== null) {
+      setExtra(extra.map((v, i) => (i === editingIdx ? entry : v)));
+      setEditingIdx(null);
+      setNote('تم تعديل تقييمك بنجاح.');
+    } else {
+      setExtra([entry, ...extra]);
+      setNote('نُشر تقييمك على هذا الجهاز (وسيُربط بقاعدة البيانات المشتركة قريباً).');
+    }
+    setStars(0);
+    setName('');
+    setText('');
+  };
+
+  const startEdit = (i) => {
+    const v = extra[i];
+    setEditingIdx(i);
+    setStars(v.stars);
+    setName(v.name === 'زائر' ? '' : v.name);
+    setText(v.text);
+  };
+
+  const allReviews = [...extra, ...app.reviews];
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8">
+      <header className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-4">
+          <button
+            type="button"
+            onClick={() => openZoom('icon')}
+            aria-label="تكبير أيقونة التطبيق"
+            className="shrink-0 transition hover:scale-105"
+          >
+            <Icon app={app} size="h-24 w-24 text-4xl" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold">
+              <bdi>{app.name}</bdi>
+            </h1>
+            <p className="text-em">
+              <bdi>{app.developer}</bdi>
+            </p>
+            <p className="mt-2 flex flex-wrap gap-3 text-sm text-mute">
+              {app.verified && (
+                <span className="flex items-center gap-1">
+                  <ShieldCheck size={16} className="text-em" />
+                  آمن ومراجَع
+                </span>
+              )}
+              <span>
+                الإصدار <N>{app.version}</N>
+              </span>
+            </p>
+          </div>
+        </div>
+        <FavButton slug={app.slug} className="h-11 w-11" />
+      </header>
+
+      <dl className="box grid grid-cols-4 divide-x divide-x-reverse divide-line py-4 text-center">
+        {[
+          ['متوسط التقييم', r.total ? `${r.avg} ★` : 'جديد'],
+          ['التنزيلات', num(app.downloads + dl)],
+          ['الحجم', app.size],
+          ['الحالة', app.type === 'free' ? 'مجاني' : 'بكود تفعيل'],
+        ].map(([k, v]) => (
+          <div key={k} className="px-1">
+            <dd className="text-sm font-bold sm:text-lg">
+              <bdi className="font-num">{v}</bdi>
+            </dd>
+            <dt className="text-[11px] text-mute sm:text-xs">{k}</dt>
+          </div>
+        ))}
+      </dl>
+
+      <div>
+        {app.type === 'free' ? (
+          <button onClick={download} className="btn w-full sm:w-auto">
+            <Download size={18} />
+            تحميل مباشر APK
+          </button>
+        ) : (
+          <a
+            className="btn w-full sm:w-auto"
+            target="_blank"
+            rel="noreferrer"
+            href={wa(STORE_WA, `مرحبًا، أريد كود تفعيل تطبيق ${app.name}`)}
+          >
+            <MessageCircle size={18} />
+            اطلب كود التفعيل على واتساب
+          </a>
+        )}
+        {note && (
+          <p role="status" className="mt-2 text-sm text-cy">
+            {note}
+          </p>
+        )}
+      </div>
+
+      <p className="max-w-prose leading-8 opacity-90">{app.description}</p>
+
+      <section>
+        <h2 className="h2">الفيديو ولقطات الشاشة</h2>
+        <div className="flex gap-3 overflow-x-auto pb-2">
+          {hasVideo && (
+            <button
+              onClick={openVideo}
+              aria-label={`تشغيل فيديو: ${app.video.title || app.name}`}
+              className="group relative aspect-[9/16] w-40 shrink-0 overflow-hidden rounded-xl border border-em/40 bg-panel"
+            >
+              {app.video.poster ? (
+                <img
+                  src={app.video.poster}
+                  alt={app.video.title || 'فيديو التطبيق'}
+                  className="h-full w-full object-cover opacity-75 transition group-hover:scale-105 group-hover:opacity-90"
+                />
+              ) : (
+                <div className="h-full w-full bg-panel" />
+              )}
+              <span className="absolute inset-0 grid place-items-center bg-black/35">
+                <span className="grid h-14 w-14 place-items-center rounded-full bg-em text-white shadow-lg transition group-hover:scale-110">
+                  <Play size={26} className="ms-0.5 fill-current" />
+                </span>
+              </span>
+              <span className="absolute inset-x-2 bottom-2 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white">
+                فيديو تعريفي
+              </span>
+            </button>
+          )}
+          {shots.map((s, idx) => (
+            <button
+              key={s.title}
+              onClick={() => openZoom(idx)}
+              aria-label={`تكبير: ${s.title}`}
+              className="shrink-0 transition hover:opacity-90"
+            >
+              <Shot s={s} color={app.color} />
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {videoOpen && hasVideo && <VideoModal video={app.video} onClose={closeModal} />}
+
+      {zoomIdx !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={closeModal}
+          onTouchStart={(e) => setTouchStart({ x: e.touches[0].clientX, y: e.touches[0].clientY })}
+          onTouchEnd={(e) => {
+            if (!touchStart) return;
+            const dx = e.changedTouches[0].clientX - touchStart.x;
+            const dy = e.changedTouches[0].clientY - touchStart.y;
+            setTouchStart(null);
+            if (dy < -70 && Math.abs(dy) > Math.abs(dx)) return closeModal();
+            if (typeof zoomIdx === 'number' && Math.abs(dx) > 50) {
+              dx > 0 ? prevShot() : nextShot();
+            }
+          }}
+          className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-4"
+        >
+          <button
+            autoFocus
+            onClick={(e) => {
+              e.stopPropagation();
+              closeModal();
+            }}
+            aria-label="إغلاق"
+            className="absolute end-4 top-6 grid h-10 w-10 place-items-center rounded-full bg-slate-800 text-white"
+          >
+            <X />
+          </button>
+
+          {zoomIdx === 'icon' ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="h-64 w-64 overflow-hidden rounded-[22%] border border-white/15 sm:h-80 sm:w-80"
+            >
+              <Icon app={app} size="h-full w-full text-6xl" />
+            </div>
+          ) : (
+            <>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  prevShot();
+                }}
+                aria-label="الصورة السابقة"
+                className="absolute start-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-slate-800/90 text-white"
+              >
+                <ChevronRight />
+              </button>
+              <div onClick={(e) => e.stopPropagation()}>
+                <Shot s={shots[zoomIdx]} color={app.color} big />
+              </div>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  nextShot();
+                }}
+                aria-label="الصورة التالية"
+                className="absolute end-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-slate-800/90 text-white"
+              >
+                <ChevronLeft />
+              </button>
+              <p className="absolute bottom-5 rounded-full bg-slate-800/90 px-3 py-1 font-num text-xs text-white">
+                {zoomIdx + 1} / {shots.length}
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      {app.changelog.length > 0 && (
+        <section>
+          <h2 className="h2">سجل التغييرات</h2>
+          {app.changelog.map((c) => (
+            <div key={c.v} className="border-t border-line py-3">
+              <p>
+                <N>{c.v}</N>
+                <span className="ms-3 text-xs text-mute">
+                  <N>{c.date}</N>
+                </span>
+              </p>
+              <ul className="mt-1 list-inside list-disc text-sm text-mute">
+                {c.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="box p-5">
+        <h2 className="h2">المطوّر</h2>
+        <p>
+          <bdi>{app.developer}</bdi>
+        </p>
+        <div className="mt-3 flex flex-wrap gap-4 text-sm">
+          <a href={app.contact} target="_blank" rel="noreferrer" className="text-cy">
+            تواصل مع المطوّر
+          </a>
+          <a
+            href={wa(STORE_WA, `إبلاغ عن مشكلة في تطبيق ${app.name} (إصدار ${app.version}): `)}
+            target="_blank"
+            rel="noreferrer"
+            className="text-mute underline"
+          >
+            إبلاغ عن مشكلة
+          </a>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="h2">التقييمات والمراجعات</h2>
+        <div className="box mb-4 flex gap-6 p-5">
+          <div className="text-center">
+            <b className="font-num text-5xl">{r.total ? r.avg : '—'}</b>
+            <p className="text-xs text-mute">
+              <N>{r.total}</N> تقييم
+            </p>
+          </div>
+          <div className="flex-1 space-y-1.5">
+            {r.dist.map((n, i) => (
+              <div key={i} className="flex items-center gap-2 text-xs">
+                <N>{5 - i}</N>
+                <div className="h-2 flex-1 rounded bg-panel">
+                  <div
+                    className="h-2 rounded bg-em"
+                    style={{ width: `${r.total ? (n / r.total) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <form onSubmit={submit} className="box mb-4 space-y-3 p-5">
+          <div className="flex gap-1">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                type="button"
+                key={n}
+                aria-label={`${n} نجوم`}
+                aria-pressed={stars === n}
+                onClick={() => setStars(n)}
+              >
+                <Star size={28} className={n <= stars ? 'fill-em text-em' : 'text-mute'} />
+              </button>
+            ))}
+          </div>
+          <input
+            className="field"
+            placeholder="اسمك (اختياري)"
+            maxLength={40}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <textarea
+            className="field"
+            required
+            maxLength={500}
+            placeholder="رأيك في التطبيق"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <button className="btn">{editingIdx !== null ? 'حفظ التعديل' : 'انشر التقييم'}</button>
+            {editingIdx !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingIdx(null);
+                  setStars(0);
+                  setName('');
+                  setText('');
+                }}
+                className="chip"
+              >
+                إلغاء
+              </button>
+            )}
+          </div>
+        </form>
+
+        {allReviews.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {allReviews.map((v, i) => (
+              <article key={i} className="box min-w-0 break-words p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold">{v.name}</p>
+                    <p className="text-em" aria-label={`${v.stars} من 5`}>
+                      {'★'.repeat(v.stars)}
+                    </p>
+                  </div>
+                  {i < extra.length && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(i)}
+                        aria-label="تعديل التعليق"
+                        className="inline-flex items-center gap-1 text-xs text-cy hover:underline"
+                      >
+                        <Pencil size={13} />
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingIdx === i) {
+                            setEditingIdx(null);
+                            setStars(0);
+                            setName('');
+                            setText('');
+                          }
+                          setExtra(extra.filter((_, idx) => idx !== i));
+                        }}
+                        aria-label="حذف التعليق"
+                        className="inline-flex items-center gap-1 text-xs text-rose-400 hover:underline"
+                      >
+                        <Trash2 size={13} />
+                        حذف
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <p className="mt-1 text-sm text-mute">{v.text}</p>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="box p-6 text-center text-sm text-mute">
+            لا توجد تقييمات بعد — كن أول من يقيّم التطبيق!
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
