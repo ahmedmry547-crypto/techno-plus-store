@@ -31,6 +31,15 @@ export async function incDownload(slug) {
     return error ? null : Number(data);
 }
 
+export async function fetchAllReviews() {
+    if (!supabase) return [];
+    const { data } = await supabase
+        .from('public_reviews')
+        .select('id, app_slug, user_name, stars, comment, created_at')
+        .order('created_at', { ascending: false });
+    return data || [];
+}
+
 export async function fetchReviews(slug) {
     if (!supabase) return [];
     const { data } = await supabase
@@ -43,11 +52,30 @@ export async function fetchReviews(slug) {
 
 export async function createReview({ app_slug, user_name, stars, comment, edit_token }) {
     if (!supabase) return { error: new Error('Supabase غير مهيأ') };
-    return supabase
+    const { error } = await supabase
         .from('store_reviews')
-        .insert({ app_slug, user_name, stars, comment, edit_token })
+        .insert({ app_slug, user_name, stars, comment, edit_token });
+    if (error) return { error };
+
+    const { data } = await supabase
+        .from('public_reviews')
         .select('id, app_slug, user_name, stars, comment, created_at')
-        .single();
+        .eq('app_slug', app_slug)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    return {
+        data: data || {
+            id: null,
+            app_slug,
+            user_name,
+            stars,
+            comment,
+            created_at: new Date().toISOString(),
+        },
+        error: null,
+    };
 }
 
 export async function editReview({ id, edit_token, user_name, stars, comment }) {
@@ -72,12 +100,4 @@ export async function removeReview({ id, edit_token }) {
 export async function createSubmission(payload) {
     if (!supabase) return { error: new Error('Supabase غير مهيأ') };
     return supabase.from('store_submissions').insert(payload);
-}
-export async function fetchAllReviews() {
-    if (!supabase) return [];
-    const { data } = await supabase
-        .from('public_reviews')
-        .select('id, app_slug, user_name, stars, comment, created_at')
-        .order('created_at', { ascending: false });
-    return data || [];
 }
