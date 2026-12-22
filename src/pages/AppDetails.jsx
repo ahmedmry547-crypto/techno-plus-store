@@ -14,6 +14,14 @@ import {
 } from 'lucide-react';
 import { apps, STORE_WA } from '../data/mockApps';
 import { useLocal, rating, num, wa, getYouTubeEmbed } from '../lib/store';
+import {
+  fetchAppStats,
+  incDownload,
+  fetchReviews,
+  createReview,
+  editReview,
+  removeReview,
+} from '../lib/supabase';
 import { Icon, N, FavButton } from '../components/ui';
 import NotFound from './NotFound';
 
@@ -22,6 +30,20 @@ export default function Route() {
   const app = apps.find((a) => a.slug === slug);
   return app ? <Details key={slug} app={app} /> : <NotFound />;
 }
+
+const makeToken = () =>
+  typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const mapReview = (r) => ({
+  id: r.id,
+  name: r.user_name,
+  stars: r.stars,
+  text: r.comment,
+  created_at: r.created_at,
+  isRemote: true,
+});
 
 const Shot = ({ s, color, big }) => (
   <div
@@ -83,8 +105,12 @@ function VideoModal({ video, onClose }) {
 }
 
 function Details({ app }) {
-  const [extra, setExtra] = useLocal(`reviews:${app.slug}`, []);
-  const [dl, setDl] = useLocal(`dl:${app.slug}`, 0);
+  const [tokens, setTokens] = useLocal('my_review_tokens', {});
+  const [remoteReviews, setRemoteReviews] = useState([]);
+  const [dl, setDl] = useState(0);
+  const [loadingReviews, setLoadingReviews] = useState(true);
+  const [saving, setSaving] = useState(false);
+
   const [zoomIdx, setZoomIdx] = useState(null); // null | number | 'icon'
   const [videoOpen, setVideoOpen] = useState(false);
   const [touchStart, setTouchStart] = useState(null);
@@ -92,11 +118,28 @@ function Details({ app }) {
   const [stars, setStars] = useState(0);
   const [name, setName] = useState('');
   const [text, setText] = useState('');
-  const [editingIdx, setEditingIdx] = useState(null);
+  const [editingId, setEditingId] = useState(null);
 
-  const r = rating(app, extra);
+  const r = rating(app, remoteReviews);
   const hasVideo = Boolean(app.video && app.video.url);
   const shots = app.screenshots;
+
+  useEffect(() => {
+    let active = true;
+    setLoadingReviews(true);
+    Promise.all([fetchAppStats(app.slug), fetchReviews(app.slug)])
+      .then(([downloadsCount, rows]) => {
+        if (!active) return;
+        setDl(downloadsCount);
+        setRemoteReviews(rows.map(mapReview));
+      })
+      .finally(() => {
+        if (active) setLoadingReviews(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [app.slug]);
 
   const openZoom = (idx) => {
     setZoomIdx(idx);
@@ -136,38 +179,98 @@ function Details({ app }) {
     };
   }, [zoomIdx, shots.length]);
 
-  const download = () => {
-    setDl(dl + 1);
+  const download = async () => {
+    setDl((n) => n + 1);
+    incDownload(app.slug).then((updated) => {
+      if (typeof updated === 'number') setDl(updated);
+    });
     if (app.apkUrl) location.assign(app.apkUrl);
     else setNote('جاري تجهيز رابط الـ APK المباشر لهذا التطبيق.');
   };
 
-  const submit = (e) => {
-    e.preventDefault();
-    if (!stars) return setNote('اختر عدد النجوم أولًا.');
-    const entry = { name: name.trim() || 'زائر', stars, text: text.trim() };
-    if (editingIdx !== null) {
-      setExtra(extra.map((v, i) => (i === editingIdx ? entry : v)));
-      setEditingIdx(null);
-      setNote('تم تعديل تقييمك بنجاح.');
-    } else {
-      setExtra([entry, ...extra]);
-      setNote('نُشر تقييمك على هذا الجهاز (وسيُربط بقاعدة البيانات المشتركة قريباً).');
-    }
+  const resetForm = () => {
+    setEditingId(null);
     setStars(0);
     setName('');
     setText('');
   };
 
-  const startEdit = (i) => {
-    const v = extra[i];
-    setEditingIdx(i);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!stars) return setNote('اختر عدد النجوم أولًا.');
+    if (saving) return;
+
+    const user_name = name.trim() || 'زائر';
+    const comment = text.trim();
+    setSaving(true);
+    setNote('');
+
+    try {
+      if (editingId !== null) {
+        const edit_token = tokens[editingId];
+        const { data, error } = await editReview({
+          id: editingId,
+          edit_token,
+          user_name,
+          stars,
+          comment,
+        });
+        if (error || !data) {
+          setNote('تعذر تعديل التقييم الآن، حاول مرة أخرى.');
+          return;
+        }
+        setRemoteReviews((list) =>
+          list.map((v) => (v.id === editingId ? { ...v, name: user_name, stars, text: comment } : v)),
+        );
+        resetForm();
+        setNote('تم تعديل تقييمك بنجاح.');
+      } else {
+        const edit_token = makeToken();
+        const { data, error } = await createReview({
+          app_slug: app.slug,
+          user_name,
+          stars,
+          comment,
+          edit_token,
+        });
+        if (error || !data) {
+          setNote('تعذر نشر التقييم الآن، تأكد من الاتصال وحاول مرة أخرى.');
+          return;
+        }
+        setTokens({ ...tokens, [data.id]: edit_token });
+        setRemoteReviews((list) => [mapReview(data), ...list]);
+        resetForm();
+        setNote('تم نشر تقييمك للجميع بنجاح!');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startEdit = (v) => {
+    setEditingId(v.id);
     setStars(v.stars);
     setName(v.name === 'زائر' ? '' : v.name);
     setText(v.text);
   };
 
-  const allReviews = [...extra, ...app.reviews];
+  const handleDelete = async (v) => {
+    const edit_token = tokens[v.id];
+    if (!edit_token) return;
+    const { data, error } = await removeReview({ id: v.id, edit_token });
+    if (error || !data) {
+      setNote('تعذر حذف التقييم الآن، حاول مرة أخرى.');
+      return;
+    }
+    if (editingId === v.id) resetForm();
+    setRemoteReviews((list) => list.filter((item) => item.id !== v.id));
+    const nextTokens = { ...tokens };
+    delete nextTokens[v.id];
+    setTokens(nextTokens);
+    setNote('تم حذف تقييمك.');
+  };
+
+  const allReviews = [...remoteReviews, ...app.reviews];
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -454,69 +557,59 @@ function Details({ app }) {
             onChange={(e) => setText(e.target.value)}
           />
           <div className="flex flex-wrap gap-2">
-            <button className="btn">{editingIdx !== null ? 'حفظ التعديل' : 'انشر التقييم'}</button>
-            {editingIdx !== null && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingIdx(null);
-                  setStars(0);
-                  setName('');
-                  setText('');
-                }}
-                className="chip"
-              >
+            <button disabled={saving} className="btn disabled:opacity-60">
+              {saving ? 'جاري الحفظ...' : editingId !== null ? 'حفظ التعديل' : 'انشر التقييم'}
+            </button>
+            {editingId !== null && (
+              <button type="button" onClick={resetForm} className="chip">
                 إلغاء
               </button>
             )}
           </div>
         </form>
 
-        {allReviews.length > 0 ? (
+        {loadingReviews ? (
+          <p className="box p-6 text-center text-sm text-mute">جاري تحميل التقييمات...</p>
+        ) : allReviews.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            {allReviews.map((v, i) => (
-              <article key={i} className="box min-w-0 break-words p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-bold">{v.name}</p>
-                    <p className="text-em" aria-label={`${v.stars} من 5`}>
-                      {'★'.repeat(v.stars)}
-                    </p>
-                  </div>
-                  {i < extra.length && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startEdit(i)}
-                        aria-label="تعديل التعليق"
-                        className="inline-flex items-center gap-1 text-xs text-cy hover:underline"
-                      >
-                        <Pencil size={13} />
-                        تعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (editingIdx === i) {
-                            setEditingIdx(null);
-                            setStars(0);
-                            setName('');
-                            setText('');
-                          }
-                          setExtra(extra.filter((_, idx) => idx !== i));
-                        }}
-                        aria-label="حذف التعليق"
-                        className="inline-flex items-center gap-1 text-xs text-rose-400 hover:underline"
-                      >
-                        <Trash2 size={13} />
-                        حذف
-                      </button>
+            {allReviews.map((v, i) => {
+              const isMine = Boolean(v.isRemote && v.id && tokens[v.id]);
+              return (
+                <article key={v.id || i} className="box min-w-0 break-words p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold">{v.name}</p>
+                      <p className="text-em" aria-label={`${v.stars} من 5`}>
+                        {'★'.repeat(v.stars)}
+                      </p>
                     </div>
-                  )}
-                </div>
-                <p className="mt-1 text-sm text-mute">{v.text}</p>
-              </article>
-            ))}
+                    {isMine && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEdit(v)}
+                          aria-label="تعديل التعليق"
+                          className="inline-flex items-center gap-1 text-xs text-cy hover:underline"
+                        >
+                          <Pencil size={13} />
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(v)}
+                          aria-label="حذف التعليق"
+                          className="inline-flex items-center gap-1 text-xs text-rose-400 hover:underline"
+                        >
+                          <Trash2 size={13} />
+                          حذف
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm text-mute">{v.text}</p>
+                </article>
+              );
+            })}
           </div>
         ) : (
           <p className="box p-6 text-center text-sm text-mute">

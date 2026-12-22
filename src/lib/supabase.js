@@ -1,0 +1,75 @@
+import { createClient } from '@supabase/supabase-js';
+
+const url = import.meta.env.VITE_SUPABASE_URL;
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+export const supabase = url && key ? createClient(url, key) : null;
+
+export async function fetchAllStats() {
+    if (!supabase) return {};
+    const { data } = await supabase.from('store_stats').select('slug, downloads');
+    const map = {};
+    (data || []).forEach((r) => {
+        map[r.slug] = Number(r.downloads) || 0;
+    });
+    return map;
+}
+
+export async function fetchAppStats(slug) {
+    if (!supabase) return 0;
+    const { data } = await supabase
+        .from('store_stats')
+        .select('downloads')
+        .eq('slug', slug)
+        .maybeSingle();
+    return Number(data?.downloads) || 0;
+}
+
+export async function incDownload(slug) {
+    if (!supabase) return null;
+    const { data, error } = await supabase.rpc('increment_download', { app_slug: slug });
+    return error ? null : Number(data);
+}
+
+export async function fetchReviews(slug) {
+    if (!supabase) return [];
+    const { data } = await supabase
+        .from('public_reviews')
+        .select('id, app_slug, user_name, stars, comment, created_at')
+        .eq('app_slug', slug)
+        .order('created_at', { ascending: false });
+    return data || [];
+}
+
+export async function createReview({ app_slug, user_name, stars, comment, edit_token }) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase
+        .from('store_reviews')
+        .insert({ app_slug, user_name, stars, comment, edit_token })
+        .select('id, app_slug, user_name, stars, comment, created_at')
+        .single();
+}
+
+export async function editReview({ id, edit_token, user_name, stars, comment }) {
+    if (!supabase) return { data: false };
+    return supabase.rpc('update_my_review', {
+        p_id: id,
+        p_token: edit_token,
+        p_name: user_name,
+        p_stars: stars,
+        p_comment: comment,
+    });
+}
+
+export async function removeReview({ id, edit_token }) {
+    if (!supabase) return { data: false };
+    return supabase.rpc('delete_my_review', {
+        p_id: id,
+        p_token: edit_token,
+    });
+}
+
+export async function createSubmission(payload) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase.from('store_submissions').insert(payload);
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { categories, STORE_WA } from '../data/mockApps';
 import { wa } from '../lib/store';
+import { createSubmission } from '../lib/supabase';
 
 const fields = [
   ['app', 'اسم التطبيق', 'text', true],
@@ -18,20 +19,48 @@ const fields = [
 export default function Submit() {
   const [data, setData] = useState(null);
   const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
-  const send = (e) => {
+  const send = async (e) => {
     e.preventDefault();
-    setData(Object.fromEntries(new FormData(e.currentTarget)));
+    if (saving) return;
+
+    const formData = Object.fromEntries(new FormData(e.currentTarget));
+    setSaving(true);
+    setError('');
+
+    const { error: dbError } = await createSubmission({
+      app_name: formData.app,
+      developer: formData.dev,
+      category: formData.cat,
+      version: formData.version,
+      size: formData.size,
+      description: formData.desc,
+      contact_url: formData.contact,
+      apk_url: formData.apk,
+      shots_url: formData.shots,
+      video_url: formData.video || null,
+    });
+
+    setSaving(false);
+    setData(formData);
+
+    if (dbError) {
+      setError('تعذر حفظ الطلب في قاعدة البيانات حالياً، يمكنك إرساله مباشرة على واتساب بالأسفل.');
+      return;
+    }
+
     setReady(true);
   };
 
   const msg =
     data &&
     'طلب إضافة تطبيق\n' +
-      fields
-        .filter(([k]) => data[k])
-        .map(([k, l]) => `${l}: ${data[k]}`)
-        .join('\n');
+    fields
+      .filter(([k]) => data[k])
+      .map(([k, l]) => `${l}: ${data[k]}`)
+      .join('\n');
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -42,14 +71,33 @@ export default function Submit() {
 
       {ready && (
         <div role="status" className="box space-y-4 p-8 text-center">
-          <h2 className="text-xl font-bold">طلبك جاهز للإرسال</h2>
-          <p className="text-mute">بقيت خطوة واحدة: أرسل البيانات إلينا على واتساب.</p>
+          <h2 className="text-xl font-bold">تم استلام طلبك بنجاح</h2>
+          <p className="text-mute">
+            وصلتنا بيانات تطبيقك وحُفظت للمراجعة اليدوية قبل النشر.
+          </p>
           <a className="btn" href={wa(STORE_WA, msg)} target="_blank" rel="noreferrer">
-            أرسل الطلب على واتساب
+            إرسال تنبيه سريع على واتساب (اختياري)
           </a>
-          <button onClick={() => setReady(false)} className="block w-full text-sm text-mute">
-            تعديل البيانات
+          <button
+            onClick={() => {
+              setReady(false);
+              setData(null);
+            }}
+            className="block w-full text-sm text-mute"
+          >
+            إضافة تطبيق آخر
           </button>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="mb-4 space-y-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm">
+          <p>{error}</p>
+          {msg && (
+            <a className="btn" href={wa(STORE_WA, msg)} target="_blank" rel="noreferrer">
+              أرسل الطلب على واتساب
+            </a>
+          )}
         </div>
       )}
 
@@ -76,7 +124,9 @@ export default function Submit() {
             )}
           </label>
         ))}
-        <button className="btn sm:col-span-2">جهّز الطلب</button>
+        <button disabled={saving} className="btn sm:col-span-2 disabled:opacity-60">
+          {saving ? 'جاري الإرسال...' : 'إرسال الطلب'}
+        </button>
       </form>
     </div>
   );
