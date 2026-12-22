@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom';
 import {
   ShieldCheck,
   Download,
+  RefreshCw,
+  CheckCircle2,
   MessageCircle,
   Star,
   X,
@@ -12,7 +14,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { apps, STORE_WA } from '../data/mockApps';
+import { STORE_WA } from '../data/mockApps';
 import { useLocal, rating, num, wa, getYouTubeEmbed } from '../lib/store';
 import {
   supabase,
@@ -101,9 +103,17 @@ function Details({ app }) {
   const { stats, reviewsByApp, loading, setAppDownloads, setAppReviews } = useStoreData();
   const [tokens, setTokens] = useLocal('my_review_tokens', {});
   const [savedName, setSavedName] = useLocal('tp_user_name', '');
+  const [dlVersions, setDlVersions] = useLocal('tp_downloaded_versions', {});
 
   const remoteReviews = reviewsByApp[app.slug] || [];
   const dl = stats[app.slug] || 0;
+
+  // تقييم المستخدم الحالي لهذا التطبيق (تعليق واحد لكل تطبيق)
+  const myReview = remoteReviews.find((v) => v.id && tokens[v.id]) || null;
+
+  const downloadedVer = dlVersions[app.slug] || null;
+  const hasUpdate = Boolean(downloadedVer && downloadedVer !== app.version);
+  const isCurrentDownloaded = Boolean(downloadedVer && downloadedVer === app.version);
 
   const [saving, setSaving] = useState(false);
   const [zoomIdx, setZoomIdx] = useState(null); // null | number | 'icon'
@@ -117,7 +127,7 @@ function Details({ app }) {
 
   const r = rating(app, remoteReviews);
   const hasVideo = Boolean(app.video && app.video.url);
-  const shots = app.screenshots;
+  const shots = app.screenshots || [];
 
   useEffect(() => {
     if (!editingId && !name && savedName) {
@@ -164,13 +174,16 @@ function Details({ app }) {
   }, [zoomIdx, shots.length]);
 
   const download = async () => {
-    const nextLocal = dl + 1;
-    setAppDownloads(app.slug, nextLocal);
-    incDownload(app.slug).then((updated) => {
-      if (typeof updated === 'number') setAppDownloads(app.slug, updated);
-    });
-    if (app.apkUrl) location.assign(app.apkUrl);
-    else setNote('جاري تجهيز رابط الـ APK المباشر لهذا التطبيق.');
+    if (app.apkUrl) {
+      setDlVersions({ ...dlVersions, [app.slug]: app.version });
+      setAppDownloads(app.slug, dl + 1);
+      incDownload(app.slug).then((updated) => {
+        if (typeof updated === 'number') setAppDownloads(app.slug, updated);
+      });
+      location.assign(app.apkUrl);
+    } else {
+      setNote('جاري تجهيز رابط الـ APK المباشر لهذا التطبيق.');
+    }
   };
 
   const resetForm = (keepName = true) => {
@@ -195,10 +208,11 @@ function Details({ app }) {
     setNote('');
 
     try {
-      if (editingId !== null) {
-        const edit_token = tokens[editingId];
+      const targetId = editingId || myReview?.id || null;
+      if (targetId) {
+        const edit_token = tokens[targetId];
         const { data, error } = await editReview({
-          id: editingId,
+          id: targetId,
           edit_token,
           user_name,
           stars,
@@ -210,7 +224,7 @@ function Details({ app }) {
         }
         setAppReviews(
           app.slug,
-          remoteReviews.map((v) => (v.id === editingId ? { ...v, name: user_name, stars, text: comment } : v)),
+          remoteReviews.map((v) => (v.id === targetId ? { ...v, name: user_name, stars, text: comment } : v)),
         );
         resetForm(true);
         setNote('تم تعديل تقييمك بنجاح.');
@@ -227,7 +241,9 @@ function Details({ app }) {
           setNote(`تعذر نشر التقييم: ${error?.message || 'حاول مرة أخرى.'}`);
           return;
         }
-        setTokens({ ...tokens, [data.id]: edit_token });
+        if (data.id) {
+          setTokens({ ...tokens, [data.id]: edit_token });
+        }
         setAppReviews(app.slug, [mapReview(data), ...remoteReviews]);
         resetForm(true);
         setNote('تم نشر تقييمك للجميع بنجاح!');
@@ -263,7 +279,8 @@ function Details({ app }) {
     setNote('تم حذف تقييمك.');
   };
 
-  const allReviews = [...remoteReviews, ...app.reviews];
+  const allReviews = [...remoteReviews, ...(app.reviews || [])];
+  const showForm = !myReview || editingId !== null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -319,8 +336,22 @@ function Details({ app }) {
       <div>
         {app.type === 'free' ? (
           <button onClick={download} className="btn w-full sm:w-auto">
-            <Download size={18} />
-            تحميل مباشر APK
+            {hasUpdate ? (
+              <>
+                <RefreshCw size={18} />
+                تحديث متاح (إصدار {app.version})
+              </>
+            ) : isCurrentDownloaded ? (
+              <>
+                <CheckCircle2 size={18} />
+                تم التحميل — إعادة التحميل
+              </>
+            ) : (
+              <>
+                <Download size={18} />
+                تحميل مباشر APK
+              </>
+            )}
           </button>
         ) : (
           <a
@@ -332,6 +363,11 @@ function Details({ app }) {
             <MessageCircle size={18} />
             اطلب كود التفعيل على واتساب
           </a>
+        )}
+        {hasUpdate && (
+          <p className="mt-2 text-xs text-em">
+            أنت حمّلت إصدار {downloadedVer} سابقاً — الإصدار الجديد {app.version} متاح الآن!
+          </p>
         )}
         {note && (
           <p role="status" className="mt-2 text-sm text-cy">
@@ -455,7 +491,7 @@ function Details({ app }) {
         </div>
       )}
 
-      {app.changelog.length > 0 && (
+      {(app.changelog || []).length > 0 && (
         <section>
           <h2 className="h2">سجل التغييرات</h2>
           {app.changelog.map((c) => (
@@ -482,9 +518,11 @@ function Details({ app }) {
           <bdi>{app.developer}</bdi>
         </p>
         <div className="mt-3 flex flex-wrap gap-4 text-sm">
-          <a href={app.contact} target="_blank" rel="noreferrer" className="text-cy">
-            تواصل مع المطوّر
-          </a>
+          {app.contact && (
+            <a href={app.contact} target="_blank" rel="noreferrer" className="text-cy">
+              تواصل مع المطوّر
+            </a>
+          )}
           <a
             href={wa(STORE_WA, `إبلاغ عن مشكلة في تطبيق ${app.name} (إصدار ${app.version}): `)}
             target="_blank"
@@ -520,50 +558,67 @@ function Details({ app }) {
           </div>
         </div>
 
-        <form onSubmit={submit} className="box mb-4 space-y-3 p-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex gap-1">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  type="button"
-                  key={n}
-                  aria-label={`${n} نجوم`}
-                  aria-pressed={stars === n}
-                  onClick={() => setStars(n)}
-                >
-                  <Star size={28} className={n <= stars ? 'fill-em text-em' : 'text-mute'} />
-                </button>
-              ))}
+        {showForm ? (
+          <form onSubmit={submit} className="box mb-4 space-y-3 p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    type="button"
+                    key={n}
+                    aria-label={`${n} نجوم`}
+                    aria-pressed={stars === n}
+                    onClick={() => setStars(n)}
+                  >
+                    <Star size={28} className={n <= stars ? 'fill-em text-em' : 'text-mute'} />
+                  </button>
+                ))}
+              </div>
+              {savedName && <span className="text-xs text-mute">اسمك محفوظ: {savedName}</span>}
             </div>
-            {savedName && (
-              <span className="text-xs text-mute">اسمك محفوظ: {savedName}</span>
-            )}
-          </div>
-          <input
-            className="field"
-            placeholder="اسمك (اختياري — هيتحفظ تلقائياً)"
-            maxLength={40}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <textarea
-            className="field"
-            maxLength={500}
-            placeholder="رأيك في التطبيق (اختياري)"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-2">
-            <button disabled={saving} className="btn disabled:opacity-60">
-              {saving ? 'جاري الحفظ...' : editingId !== null ? 'حفظ التعديل' : 'انشر التقييم'}
-            </button>
-            {editingId !== null && (
-              <button type="button" onClick={() => resetForm(true)} className="chip">
-                إلغاء
+            <input
+              className="field"
+              placeholder="اسمك (اختياري — هيتحفظ تلقائياً)"
+              maxLength={40}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <textarea
+              className="field"
+              maxLength={500}
+              placeholder="رأيك في التطبيق (اختياري)"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <button disabled={saving} className="btn disabled:opacity-60">
+                {saving ? 'جاري الحفظ...' : editingId !== null ? 'حفظ التعديل' : 'انشر التقييم'}
               </button>
-            )}
+              {editingId !== null && (
+                <button type="button" onClick={() => resetForm(true)} className="chip">
+                  إلغاء
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <div className="box mb-4 flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+            <span>
+              تقييمك لهذا التطبيق: <strong className="text-em">{'★'.repeat(myReview.stars)}</strong>{' '}
+              — تقدر تعدّله أو تحذفه (تعليق واحد لكل تطبيق).
+            </span>
+            <div className="flex gap-2">
+              <button onClick={() => startEdit(myReview)} className="chip flex items-center gap-1 text-xs text-cy">
+                <Pencil size={13} />
+                تعديل تقييمك
+              </button>
+              <button onClick={() => handleDelete(myReview)} className="chip flex items-center gap-1 text-xs text-rose-400">
+                <Trash2 size={13} />
+                حذف
+              </button>
+            </div>
           </div>
-        </form>
+        )}
 
         {loading ? (
           <p className="box p-6 text-center text-sm text-mute">جاري تحميل التقييمات...</p>
