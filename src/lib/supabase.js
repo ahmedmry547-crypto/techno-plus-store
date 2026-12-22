@@ -101,3 +101,55 @@ export async function createSubmission(payload) {
     if (!supabase) return { error: new Error('Supabase غير مهيأ') };
     return supabase.from('store_submissions').insert(payload);
 }
+// --- Admin & Dynamic Store Apps ---
+export async function fetchPublishedApps() {
+    if (!supabase) return [];
+    const { data } = await supabase
+        .from('store_apps')
+        .select('*')
+        .eq('published', true)
+        .order('created_at', { ascending: false });
+    return data || [];
+}
+
+export async function adminFetchApps() {
+    if (!supabase) return [];
+    const { data } = await supabase
+        .from('store_apps')
+        .select('*')
+        .order('created_at', { ascending: false });
+    return data || [];
+}
+
+export async function adminSaveApp(payload) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase
+        .from('store_apps')
+        .upsert({ ...payload, updated_at: new Date().toISOString() }, { onConflict: 'slug' })
+        .select()
+        .single();
+}
+
+export async function adminDeleteApp(slug) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase.from('store_apps').delete().eq('slug', slug);
+}
+
+export async function adminFetchSubmissions() {
+    if (!supabase) return [];
+    const { data } = await supabase
+        .from('store_submissions')
+        .select('*')
+        .order('created_at', { ascending: false });
+    return data || [];
+}
+
+export async function adminUpdateSubmission(id, patch) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase.from('store_submissions').update(patch).eq('id', id);
+}
+
+export async function adminDeleteSubmission(id) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase.from('store_submissions').delete().eq('id', id);
+}
