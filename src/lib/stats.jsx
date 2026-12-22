@@ -1,7 +1,9 @@
-import { createContext, useContext, useEffect, useState } from 'react';
-import { fetchAllStats, fetchAllReviews } from './supabase';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { apps as staticApps } from '../data/mockApps';
+import { fetchAllStats, fetchAllReviews, fetchPublishedApps } from './supabase';
 
 const StoreDataContext = createContext({
+    allApps: staticApps,
     stats: {},
     reviewsByApp: {},
     loading: true,
@@ -19,15 +21,41 @@ export const mapReview = (r) => ({
     isRemote: true,
 });
 
+const mapRemoteApp = (row) => ({
+    slug: row.slug,
+    name: row.name,
+    developer: row.developer || 'مطور مستقل',
+    category: row.category || 'أدوات',
+    version: row.version || '1.0',
+    size: row.size || '—',
+    type: row.type || 'free',
+    summary: row.summary || '',
+    description: row.description || '',
+    icon: row.icon || null,
+    color: row.color || '#10b981',
+    apkUrl: row.apk_url || '',
+    contact: row.contact || '',
+    video: row.video_url
+        ? { url: row.video_url, poster: row.video_poster || '', title: row.video_title || row.name }
+        : null,
+    screenshots: Array.isArray(row.screenshots) ? row.screenshots : [],
+    changelog: Array.isArray(row.changelog) ? row.changelog : [],
+    verified: row.verified !== false,
+    updated: Boolean(row.updated),
+    downloads: Number(row.downloads) || 0,
+    reviews: [],
+});
+
 export function StoreDataProvider({ children }) {
     const [stats, setStats] = useState({});
     const [reviewsByApp, setReviewsByApp] = useState({});
+    const [remoteApps, setRemoteApps] = useState([]);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         let active = true;
-        Promise.all([fetchAllStats(), fetchAllReviews()])
-            .then(([allStats, allReviews]) => {
+        Promise.all([fetchAllStats(), fetchAllReviews(), fetchPublishedApps()])
+            .then(([allStats, allReviews, publishedApps]) => {
                 if (!active) return;
                 const grouped = {};
                 allReviews.forEach((row) => {
@@ -37,6 +65,7 @@ export function StoreDataProvider({ children }) {
                 });
                 setStats(allStats || {});
                 setReviewsByApp(grouped);
+                setRemoteApps((publishedApps || []).map(mapRemoteApp));
             })
             .finally(() => {
                 if (active) setLoading(false);
@@ -45,6 +74,16 @@ export function StoreDataProvider({ children }) {
             active = false;
         };
     }, []);
+
+    const allApps = useMemo(() => {
+        const map = new Map();
+        staticApps.forEach((a) => map.set(a.slug, a));
+        remoteApps.forEach((a) => {
+            const prev = map.get(a.slug);
+            map.set(a.slug, prev ? { ...prev, ...a, reviews: prev.reviews || [] } : a);
+        });
+        return Array.from(map.values());
+    }, [remoteApps]);
 
     const setAppDownloads = (slug, count) => {
         setStats((prev) => ({ ...prev, [slug]: count }));
@@ -56,7 +95,7 @@ export function StoreDataProvider({ children }) {
 
     return (
         <StoreDataContext.Provider
-            value={{ stats, reviewsByApp, loading, setAppDownloads, setAppReviews }}
+            value={{ allApps, stats, reviewsByApp, loading, setAppDownloads, setAppReviews }}
         >
             {children}
         </StoreDataContext.Provider>

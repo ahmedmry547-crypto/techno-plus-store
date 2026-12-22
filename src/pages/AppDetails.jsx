@@ -27,8 +27,10 @@ import NotFound from './NotFound';
 
 export default function Route() {
   const { slug } = useParams();
-  const app = apps.find((a) => a.slug === slug);
-  return app ? <Details key={slug} app={app} /> : <NotFound />;
+  const { allApps, loading } = useStoreData();
+  const app = allApps.find((a) => a.slug === slug);
+  if (app) return <Details key={slug} app={app} />;
+  return loading ? <p className="p-8 text-center text-mute">جاري التحميل...</p> : <NotFound />;
 }
 
 const makeToken = () =>

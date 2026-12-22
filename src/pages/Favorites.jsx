@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom';
 import { Heart } from 'lucide-react';
-import { apps } from '../data/mockApps';
 import { useLocal } from '../lib/store';
+import { useStoreData } from '../lib/stats';
 import { AppGrid } from '../components/ui';
 
 export default function Favorites() {
+  const { allApps } = useStoreData();
   const [favs] = useLocal('favorites', []);
-  const list = apps.filter((a) => favs.includes(a.slug));
+  const list = allApps.filter((a) => favs.includes(a.slug));
 
   return (
     <div className="space-y-5">
