@@ -5,6 +5,7 @@ import {
   Download,
   RefreshCw,
   CheckCircle2,
+  ExternalLink,
   MessageCircle,
   Star,
   X,
@@ -322,7 +323,7 @@ function Details({ app }) {
           ['متوسط التقييم', r.total ? `${r.avg} ★` : 'جديد'],
           ['التنزيلات', num(app.downloads + dl)],
           ['الحجم', app.size],
-          ['الحالة', app.type === 'free' ? 'مجاني' : 'بكود تفعيل'],
+          ['الحالة', app.type === 'free' ? 'مجاني' : app.type === 'web' ? 'أونلاين' : 'بكود تفعيل'],
         ].map(([k, v]) => (
           <div key={k} className="px-1">
             <dd className="text-sm font-bold sm:text-lg">
@@ -353,6 +354,16 @@ function Details({ app }) {
               </>
             )}
           </button>
+        ) : app.type === 'web' ? (
+          <a
+            className="btn w-full sm:w-auto"
+            target="_blank"
+            rel="noreferrer"
+            href={app.apkUrl || '#'}
+          >
+            <ExternalLink size={18} />
+            افتح التطبيق الآن
+          </a>
         ) : (
           <a
             className="btn w-full sm:w-auto"
@@ -364,7 +375,7 @@ function Details({ app }) {
             اطلب كود التفعيل على واتساب
           </a>
         )}
-        {hasUpdate && (
+        {app.type === 'free' && hasUpdate && (
           <p className="mt-2 text-xs text-em">
             أنت حمّلت إصدار {downloadedVer} سابقاً — الإصدار الجديد {app.version} متاح الآن!
           </p>

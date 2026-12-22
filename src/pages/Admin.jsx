@@ -59,8 +59,8 @@ const extractWaNumber = (url = '') => {
     return digits;
 };
 
-const isDirectWarn = (url = '') => {
-    if (!url) return '';
+const isDirectWarn = (url = '', type = 'free') => {
+    if (!url || type === 'web') return '';
     if (url.includes('drive.google.com')) {
         return 'تنبيه: رابط Google Drive لا يحمّل مباشرة — ارفع الـ APK على GitHub Releases وحط رابط /releases/download/.';
     }
@@ -130,7 +130,7 @@ export default function Admin() {
             category: sub.category || categories[0] || 'أدوات',
             version: sub.version || '1.0',
             size: sub.size || '',
-            type: sub.app_type === 'code' ? 'code' : 'free',
+            type: sub.app_type === 'code' ? 'code' : sub.app_type === 'web' ? 'web' : 'free',
             summary: (sub.description || '').slice(0, 80),
             description: sub.description || '',
             icon: sub.icon_url || '',
@@ -269,7 +269,7 @@ export default function Admin() {
         );
     }
 
-    const apkWarn = isDirectWarn(form.apk_url);
+    const apkWarn = isDirectWarn(form.apk_url, form.type);
     const pendingCount = subs.filter((s) => (s.status || 'pending') === 'pending').length;
 
     return (
@@ -509,6 +509,7 @@ export default function Admin() {
                         >
                             <option value="free">مجاني (APK مباشر)</option>
                             <option value="code">بكود تفعيل (واتساب)</option>
+                            <option value="web">تطبيق أونلاين (رابط ويب)</option>
                             <option value="upcoming">قريباً</option>
                         </select>
                     </label>
@@ -540,23 +541,32 @@ export default function Admin() {
                         />
                     </label>
                     <label className="text-sm sm:col-span-2">
-                        <span className="mb-1 block">رابط ملف APK المباشر (GitHub Releases)</span>
+                        <span className="mb-1 block">
+                            {form.type === 'web'
+                                ? 'رابط التطبيق الأونلاين (Web App URL)'
+                                : 'رابط ملف APK المباشر (GitHub Releases)'}
+                        </span>
                         <input
                             className="field"
                             dir="ltr"
                             type="url"
-                            placeholder="https://github.com/.../releases/download/v1.0/app.apk"
+                            placeholder={
+                                form.type === 'web'
+                                    ? 'https://example.vercel.app'
+                                    : 'https://github.com/.../releases/download/v1.0/app.apk'
+                            }
                             value={form.apk_url}
                             onChange={(e) => setForm({ ...form, apk_url: e.target.value })}
                         />
                         {apkWarn && <span className="mt-1 block text-xs text-amber-400">{apkWarn}</span>}
                     </label>
                     <label className="text-sm sm:col-span-2">
-                        <span className="mb-1 block">رابط أيقونة التطبيق (صورة مباشرة)</span>
+                        <span className="mb-1 block">رابط أو مسار أيقونة التطبيق</span>
                         <input
                             className="field"
                             dir="ltr"
-                            type="url"
+                            type="text"
+                            placeholder="https://... أو /apps/studyquest/icon.jpg"
                             value={form.icon}
                             onChange={(e) => setForm({ ...form, icon: e.target.value })}
                         />
@@ -567,7 +577,7 @@ export default function Admin() {
                             className="field"
                             dir="ltr"
                             rows={4}
-                            placeholder="https://.../01.jpg"
+                            placeholder="/apps/studyquest/01_levels.jpg أو https://.../01.jpg"
                             value={form.screenshotsText}
                             onChange={(e) => setForm({ ...form, screenshotsText: e.target.value })}
                         />

@@ -18,14 +18,17 @@ export const Icon = ({ app, size = 'h-16 w-16 text-2xl' }) =>
     </span>
   );
 
-export const Status = ({ app }) => (
-  <span
-    className={`rounded-md px-2 py-0.5 text-xs ${app.type === 'free' ? 'bg-em/10 text-em' : 'bg-vi/15 text-violet-300'
-      }`}
-  >
-    {app.type === 'free' ? 'مجاني' : 'بكود تفعيل'}
-  </span>
-);
+export const Status = ({ app }) => {
+  const cls =
+    app.type === 'free'
+      ? 'bg-em/10 text-em'
+      : app.type === 'web'
+        ? 'bg-cy/15 text-cy'
+        : 'bg-vi/15 text-violet-300';
+  const label =
+    app.type === 'free' ? 'مجاني' : app.type === 'web' ? 'أونلاين' : 'بكود تفعيل';
+  return <span className={`rounded-md px-2 py-0.5 text-xs ${cls}`}>{label}</span>;
+};
 
 export function FavButton({ slug, className = '' }) {
   const [favs, setFavs] = useLocal('favorites', []);
@@ -90,7 +93,7 @@ export const AppGrid = ({ list }) =>
       ))}
     </div>
   ) : (
-    <p className="box p-8 text-center text-mute">لا توجد نتائج. جرّب كلمة أو تصنيفًا آخر.</p>
+    <p className="box p-8 text-center text-mute">لا توجد تطبيقات بعد — أضف أول تطبيق من لوحة الأدمن.</p>
   );
 
 export const Pills = ({ items, value, onChange }) => (
