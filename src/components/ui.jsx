@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Star, Heart } from 'lucide-react';
 import { rating, num, useLocal } from '../lib/store';
+import { useStoreData } from '../lib/stats';
 
 export const N = ({ children }) => <bdi dir="ltr" className="font-num">{children}</bdi>;
 
@@ -19,9 +20,8 @@ export const Icon = ({ app, size = 'h-16 w-16 text-2xl' }) =>
 
 export const Status = ({ app }) => (
   <span
-    className={`rounded-md px-2 py-0.5 text-xs ${
-      app.type === 'free' ? 'bg-em/10 text-em' : 'bg-vi/15 text-violet-300'
-    }`}
+    className={`rounded-md px-2 py-0.5 text-xs ${app.type === 'free' ? 'bg-em/10 text-em' : 'bg-vi/15 text-violet-300'
+      }`}
   >
     {app.type === 'free' ? 'مجاني' : 'بكود تفعيل'}
   </span>
@@ -41,9 +41,8 @@ export function FavButton({ slug, className = '' }) {
       onClick={toggle}
       aria-label={active ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
       aria-pressed={active}
-      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-panel transition hover:border-em/40 ${
-        active ? 'text-rose-400' : 'text-mute'
-      } ${className}`}
+      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-panel transition hover:border-em/40 ${active ? 'text-rose-400' : 'text-mute'
+        } ${className}`}
     >
       <Heart size={18} className={active ? 'fill-current' : ''} />
     </button>
@@ -51,8 +50,9 @@ export function FavButton({ slug, className = '' }) {
 }
 
 export function AppRow({ app }) {
-  const [extra] = useLocal(`reviews:${app.slug}`, []);
-  const [dl] = useLocal(`dl:${app.slug}`, 0);
+  const { stats, reviewsByApp } = useStoreData();
+  const extra = reviewsByApp[app.slug] || [];
+  const dl = stats[app.slug] || 0;
   const r = rating(app, extra);
   return (
     <Link to={`/app/${app.slug}`} className="box flex min-w-0 items-center gap-4 p-4 transition hover:bg-panel">

@@ -15,13 +15,13 @@ import {
 import { apps, STORE_WA } from '../data/mockApps';
 import { useLocal, rating, num, wa, getYouTubeEmbed } from '../lib/store';
 import {
-  fetchAppStats,
+  supabase,
   incDownload,
-  fetchReviews,
   createReview,
   editReview,
   removeReview,
 } from '../lib/supabase';
+import { useStoreData, mapReview } from '../lib/stats';
 import { Icon, N, FavButton } from '../components/ui';
 import NotFound from './NotFound';
 
@@ -35,15 +35,6 @@ const makeToken = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-const mapReview = (r) => ({
-  id: r.id,
-  name: r.user_name,
-  stars: r.stars,
-  text: r.comment,
-  created_at: r.created_at,
-  isRemote: true,
-});
 
 const Shot = ({ s, color, big }) => (
   <div
@@ -105,18 +96,20 @@ function VideoModal({ video, onClose }) {
 }
 
 function Details({ app }) {
+  const { stats, reviewsByApp, loading, setAppDownloads, setAppReviews } = useStoreData();
   const [tokens, setTokens] = useLocal('my_review_tokens', {});
-  const [remoteReviews, setRemoteReviews] = useState([]);
-  const [dl, setDl] = useState(0);
-  const [loadingReviews, setLoadingReviews] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [savedName, setSavedName] = useLocal('tp_user_name', '');
 
+  const remoteReviews = reviewsByApp[app.slug] || [];
+  const dl = stats[app.slug] || 0;
+
+  const [saving, setSaving] = useState(false);
   const [zoomIdx, setZoomIdx] = useState(null); // null | number | 'icon'
   const [videoOpen, setVideoOpen] = useState(false);
   const [touchStart, setTouchStart] = useState(null);
   const [note, setNote] = useState('');
   const [stars, setStars] = useState(0);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(savedName || '');
   const [text, setText] = useState('');
   const [editingId, setEditingId] = useState(null);
 
@@ -125,21 +118,10 @@ function Details({ app }) {
   const shots = app.screenshots;
 
   useEffect(() => {
-    let active = true;
-    setLoadingReviews(true);
-    Promise.all([fetchAppStats(app.slug), fetchReviews(app.slug)])
-      .then(([downloadsCount, rows]) => {
-        if (!active) return;
-        setDl(downloadsCount);
-        setRemoteReviews(rows.map(mapReview));
-      })
-      .finally(() => {
-        if (active) setLoadingReviews(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [app.slug]);
+    if (!editingId && !name && savedName) {
+      setName(savedName);
+    }
+  }, [savedName, editingId]);
 
   const openZoom = (idx) => {
     setZoomIdx(idx);
@@ -180,28 +162,33 @@ function Details({ app }) {
   }, [zoomIdx, shots.length]);
 
   const download = async () => {
-    setDl((n) => n + 1);
+    const nextLocal = dl + 1;
+    setAppDownloads(app.slug, nextLocal);
     incDownload(app.slug).then((updated) => {
-      if (typeof updated === 'number') setDl(updated);
+      if (typeof updated === 'number') setAppDownloads(app.slug, updated);
     });
     if (app.apkUrl) location.assign(app.apkUrl);
     else setNote('جاري تجهيز رابط الـ APK المباشر لهذا التطبيق.');
   };
 
-  const resetForm = () => {
+  const resetForm = (keepName = true) => {
     setEditingId(null);
     setStars(0);
-    setName('');
+    setName(keepName ? savedName : '');
     setText('');
   };
 
   const submit = async (e) => {
     e.preventDefault();
     if (!stars) return setNote('اختر عدد النجوم أولًا.');
+    if (!supabase) return setNote('مفاتيح Supabase غير مفعّلة في هذا البناء — اعمل Redeploy على Vercel.');
     if (saving) return;
 
-    const user_name = name.trim() || 'زائر';
+    const cleanName = name.trim();
+    if (cleanName) setSavedName(cleanName);
+    const user_name = cleanName || 'زائر';
     const comment = text.trim();
+
     setSaving(true);
     setNote('');
 
@@ -219,10 +206,11 @@ function Details({ app }) {
           setNote('تعذر تعديل التقييم الآن، حاول مرة أخرى.');
           return;
         }
-        setRemoteReviews((list) =>
-          list.map((v) => (v.id === editingId ? { ...v, name: user_name, stars, text: comment } : v)),
+        setAppReviews(
+          app.slug,
+          remoteReviews.map((v) => (v.id === editingId ? { ...v, name: user_name, stars, text: comment } : v)),
         );
-        resetForm();
+        resetForm(true);
         setNote('تم تعديل تقييمك بنجاح.');
       } else {
         const edit_token = makeToken();
@@ -234,12 +222,12 @@ function Details({ app }) {
           edit_token,
         });
         if (error || !data) {
-          setNote('تعذر نشر التقييم الآن، تأكد من الاتصال وحاول مرة أخرى.');
+          setNote(`تعذر نشر التقييم: ${error?.message || 'حاول مرة أخرى.'}`);
           return;
         }
         setTokens({ ...tokens, [data.id]: edit_token });
-        setRemoteReviews((list) => [mapReview(data), ...list]);
-        resetForm();
+        setAppReviews(app.slug, [mapReview(data), ...remoteReviews]);
+        resetForm(true);
         setNote('تم نشر تقييمك للجميع بنجاح!');
       }
     } finally {
@@ -251,7 +239,7 @@ function Details({ app }) {
     setEditingId(v.id);
     setStars(v.stars);
     setName(v.name === 'زائر' ? '' : v.name);
-    setText(v.text);
+    setText(v.text || '');
   };
 
   const handleDelete = async (v) => {
@@ -262,8 +250,11 @@ function Details({ app }) {
       setNote('تعذر حذف التقييم الآن، حاول مرة أخرى.');
       return;
     }
-    if (editingId === v.id) resetForm();
-    setRemoteReviews((list) => list.filter((item) => item.id !== v.id));
+    if (editingId === v.id) resetForm(true);
+    setAppReviews(
+      app.slug,
+      remoteReviews.filter((item) => item.id !== v.id),
+    );
     const nextTokens = { ...tokens };
     delete nextTokens[v.id];
     setTokens(nextTokens);
@@ -528,31 +519,35 @@ function Details({ app }) {
         </div>
 
         <form onSubmit={submit} className="box mb-4 space-y-3 p-5">
-          <div className="flex gap-1">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                type="button"
-                key={n}
-                aria-label={`${n} نجوم`}
-                aria-pressed={stars === n}
-                onClick={() => setStars(n)}
-              >
-                <Star size={28} className={n <= stars ? 'fill-em text-em' : 'text-mute'} />
-              </button>
-            ))}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  aria-label={`${n} نجوم`}
+                  aria-pressed={stars === n}
+                  onClick={() => setStars(n)}
+                >
+                  <Star size={28} className={n <= stars ? 'fill-em text-em' : 'text-mute'} />
+                </button>
+              ))}
+            </div>
+            {savedName && (
+              <span className="text-xs text-mute">اسمك محفوظ: {savedName}</span>
+            )}
           </div>
           <input
             className="field"
-            placeholder="اسمك (اختياري)"
+            placeholder="اسمك (اختياري — هيتحفظ تلقائياً)"
             maxLength={40}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
           <textarea
             className="field"
-            required
             maxLength={500}
-            placeholder="رأيك في التطبيق"
+            placeholder="رأيك في التطبيق (اختياري)"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
@@ -561,14 +556,14 @@ function Details({ app }) {
               {saving ? 'جاري الحفظ...' : editingId !== null ? 'حفظ التعديل' : 'انشر التقييم'}
             </button>
             {editingId !== null && (
-              <button type="button" onClick={resetForm} className="chip">
+              <button type="button" onClick={() => resetForm(true)} className="chip">
                 إلغاء
               </button>
             )}
           </div>
         </form>
 
-        {loadingReviews ? (
+        {loading ? (
           <p className="box p-6 text-center text-sm text-mute">جاري تحميل التقييمات...</p>
         ) : allReviews.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -606,7 +601,7 @@ function Details({ app }) {
                       </div>
                     )}
                   </div>
-                  <p className="mt-1 text-sm text-mute">{v.text}</p>
+                  {v.text && <p className="mt-1 text-sm text-mute">{v.text}</p>}
                 </article>
               );
             })}

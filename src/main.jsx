@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { StoreDataProvider } from './lib/stats';
 import Shell from './components/Shell';
 import Home, { Apps } from './pages/Home';
 import AppDetails from './pages/AppDetails';
@@ -22,4 +23,8 @@ const router = createBrowserRouter([
   },
 ]);
 
-createRoot(document.getElementById('root')).render(<RouterProvider router={router} />);
+createRoot(document.getElementById('root')).render(
+  <StoreDataProvider>
+    <RouterProvider router={router} />
+  </StoreDataProvider>,
+);

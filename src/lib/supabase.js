@@ -73,3 +73,11 @@ export async function createSubmission(payload) {
     if (!supabase) return { error: new Error('Supabase غير مهيأ') };
     return supabase.from('store_submissions').insert(payload);
 }
+export async function fetchAllReviews() {
+    if (!supabase) return [];
+    const { data } = await supabase
+        .from('public_reviews')
+        .select('id, app_slug, user_name, stars, comment, created_at')
+        .order('created_at', { ascending: false });
+    return data || [];
+}
