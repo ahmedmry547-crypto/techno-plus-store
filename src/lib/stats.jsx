@@ -43,6 +43,7 @@ const mapRemoteApp = (row) => ({
     verified: row.verified !== false,
     updated: Boolean(row.updated),
     downloads: Number(row.downloads) || 0,
+    dist: [0, 0, 0, 0, 0],
     reviews: [],
 });
 
