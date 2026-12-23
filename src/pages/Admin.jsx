@@ -43,6 +43,7 @@ const emptyApp = {
     icon: '',
     color: '#10b981',
     apk_url: '',
+    package_name: '',
     contact: '',
     video_url: '',
     video_poster: '',
@@ -135,6 +136,7 @@ export default function Admin() {
             description: sub.description || '',
             icon: sub.icon_url || '',
             apk_url: sub.apk_url || '',
+            package_name: '',
             contact: sub.contact_url || '',
             video_url: sub.video_url || '',
             screenshotsText: '',
@@ -153,6 +155,7 @@ export default function Admin() {
             ...a,
             icon: a.icon || '',
             apk_url: a.apk_url || '',
+            package_name: a.package_name || '',
             contact: a.contact || '',
             video_url: a.video_url || '',
             video_poster: a.video_poster || '',
@@ -191,6 +194,7 @@ export default function Admin() {
             icon: form.icon.trim() || null,
             color: form.color || '#10b981',
             apk_url: form.apk_url.trim() || null,
+            package_name: form.package_name.trim() || null,
             contact: form.contact.trim() || null,
             video_url: form.video_url.trim() || null,
             video_poster: form.video_poster.trim() || null,
@@ -560,6 +564,21 @@ export default function Admin() {
                         />
                         {apkWarn && <span className="mt-1 block text-xs text-amber-400">{apkWarn}</span>}
                     </label>
+                    {form.type !== 'web' && (
+                        <label className="text-sm sm:col-span-2">
+                            <span className="mb-1 block">
+                                اسم الحزمة للأندرويد (package_name — اختياري لـ «فتح/تحديث» وإشعارات التطبيق)
+                            </span>
+                            <input
+                                className="field"
+                                dir="ltr"
+                                type="text"
+                                placeholder="com.example.myapp"
+                                value={form.package_name || ''}
+                                onChange={(e) => setForm({ ...form, package_name: e.target.value.trim() })}
+                            />
+                        </label>
+                    )}
                     <label className="text-sm sm:col-span-2">
                         <span className="mb-1 block">رابط أو مسار أيقونة التطبيق</span>
                         <input

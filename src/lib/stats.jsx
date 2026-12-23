@@ -34,6 +34,7 @@ const mapRemoteApp = (row) => ({
     icon: row.icon || null,
     color: row.color || '#10b981',
     apkUrl: row.apk_url || '',
+    packageName: row.package_name || '',
     contact: row.contact || '',
     video: row.video_url
         ? { url: row.video_url, poster: row.video_poster || '', title: row.video_title || row.name }

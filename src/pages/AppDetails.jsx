@@ -106,13 +106,37 @@ function Details({ app }) {
   const [savedName, setSavedName] = useLocal('tp_user_name', '');
   const [dlVersions, setDlVersions] = useLocal('tp_downloaded_versions', {});
 
+  const bridge = typeof window !== 'undefined' && window.TechnoStore ? window.TechnoStore : null;
+  const [nativeVer, setNativeVer] = useState(null);
+
+  useEffect(() => {
+    const checkInstalled = () => {
+      if (bridge && app.packageName && typeof bridge.getInstalledVersion === 'function') {
+        try {
+          const v = bridge.getInstalledVersion(app.packageName);
+          setNativeVer(v ? String(v) : null);
+        } catch {
+          setNativeVer(null);
+        }
+      }
+    };
+    checkInstalled();
+    addEventListener('focus', checkInstalled);
+    document.addEventListener('visibilitychange', checkInstalled);
+    return () => {
+      removeEventListener('focus', checkInstalled);
+      document.removeEventListener('visibilitychange', checkInstalled);
+    };
+  }, [app.packageName]);
+
   const remoteReviews = reviewsByApp[app.slug] || [];
   const dl = stats[app.slug] || 0;
 
   // تقييم المستخدم الحالي لهذا التطبيق (تعليق واحد لكل تطبيق)
   const myReview = remoteReviews.find((v) => v.id && tokens[v.id]) || null;
 
-  const downloadedVer = dlVersions[app.slug] || null;
+  const isInstalledNative = Boolean(nativeVer);
+  const downloadedVer = nativeVer || dlVersions[app.slug] || null;
   const hasUpdate = Boolean(downloadedVer && downloadedVer !== app.version);
   const isCurrentDownloaded = Boolean(downloadedVer && downloadedVer === app.version);
 
@@ -176,16 +200,55 @@ function Details({ app }) {
   }, [zoomIdx, shots.length]);
 
   const download = async () => {
-    if (app.apkUrl) {
-      setDlVersions({ ...dlVersions, [app.slug]: app.version });
-      setAppDownloads(app.slug, dl + 1);
-      incDownload(app.slug).then((updated) => {
-        if (typeof updated === 'number') setAppDownloads(app.slug, updated);
-      });
-      location.assign(app.apkUrl);
-    } else {
+    if (!app.apkUrl) {
       setNote('جاري تجهيز رابط الـ APK المباشر لهذا التطبيق.');
+      return;
     }
+    setDlVersions({ ...dlVersions, [app.slug]: app.version });
+    setAppDownloads(app.slug, dl + 1);
+    incDownload(app.slug).then((updated) => {
+      if (typeof updated === 'number') setAppDownloads(app.slug, updated);
+    });
+    if (bridge && typeof bridge.downloadAndInstall === 'function') {
+      setNote('جاري التحميل — ستفتح شاشة التثبيت تلقائياً فور الانتهاء.');
+      bridge.downloadAndInstall(app.apkUrl, `${app.slug}-${app.version}.apk`, app.slug, app.version);
+    } else {
+      location.assign(app.apkUrl);
+    }
+  };
+
+  const renderApkButton = () => {
+    if (isInstalledNative && !hasUpdate) {
+      return (
+        <button
+          onClick={() => bridge?.openApp?.(app.packageName)}
+          className="btn w-full sm:w-auto"
+        >
+          <ExternalLink size={18} />
+          فتح التطبيق
+        </button>
+      );
+    }
+    return (
+      <button onClick={download} className="btn w-full sm:w-auto">
+        {hasUpdate ? (
+          <>
+            <RefreshCw size={18} />
+            تحديث متاح (إصدار {app.version})
+          </>
+        ) : isCurrentDownloaded ? (
+          <>
+            <CheckCircle2 size={18} />
+            تم التحميل — إعادة التحميل
+          </>
+        ) : (
+          <>
+            <Download size={18} />
+            {bridge ? 'تحميل وتثبيت APK' : 'تحميل مباشر APK'}
+          </>
+        )}
+      </button>
+    );
   };
 
   const resetForm = (keepName = true) => {
@@ -338,24 +401,7 @@ function Details({ app }) {
       <div>
         <div className="flex flex-wrap gap-3">
           {app.type === 'free' ? (
-            <button onClick={download} className="btn w-full sm:w-auto">
-              {hasUpdate ? (
-                <>
-                  <RefreshCw size={18} />
-                  تحديث متاح (إصدار {app.version})
-                </>
-              ) : isCurrentDownloaded ? (
-                <>
-                  <CheckCircle2 size={18} />
-                  تم التحميل — إعادة التحميل
-                </>
-              ) : (
-                <>
-                  <Download size={18} />
-                  تحميل مباشر APK
-                </>
-              )}
-            </button>
+            renderApkButton()
           ) : app.type === 'web' ? (
             <a
               className="btn w-full sm:w-auto"
@@ -368,30 +414,11 @@ function Details({ app }) {
             </a>
           ) : (
             <>
-              {app.apkUrl && (
-                <button onClick={download} className="btn w-full sm:w-auto">
-                  {hasUpdate ? (
-                    <>
-                      <RefreshCw size={18} />
-                      تحديث متاح (إصدار {app.version})
-                    </>
-                  ) : isCurrentDownloaded ? (
-                    <>
-                      <CheckCircle2 size={18} />
-                      تم التحميل — إعادة التحميل
-                    </>
-                  ) : (
-                    <>
-                      <Download size={18} />
-                      تحميل مباشر APK
-                    </>
-                  )}
-                </button>
-              )}
+              {app.apkUrl && renderApkButton()}
               <a
                 className={`${app.apkUrl
-                    ? 'chip chip-on inline-flex items-center justify-center gap-2 !px-5 !py-3'
-                    : 'btn'
+                  ? 'chip chip-on inline-flex items-center justify-center gap-2 !px-5 !py-3'
+                  : 'btn'
                   } w-full sm:w-auto`}
                 target="_blank"
                 rel="noreferrer"
@@ -405,7 +432,7 @@ function Details({ app }) {
         </div>
         {(app.type === 'free' || (app.type === 'code' && app.apkUrl)) && hasUpdate && (
           <p className="mt-2 text-xs text-em">
-            أنت حمّلت إصدار {downloadedVer} سابقاً — الإصدار الجديد {app.version} متاح الآن!
+            أنت على إصدار {downloadedVer} — الإصدار الجديد {app.version} متاح الآن!
           </p>
         )}
         {note && (
