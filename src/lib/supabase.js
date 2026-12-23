@@ -101,6 +101,30 @@ export async function createSubmission(payload) {
     if (!supabase) return { error: new Error('Supabase غير مهيأ') };
     return supabase.from('store_submissions').insert(payload);
 }
+
+export async function fetchMySubmissions(token) {
+    if (!supabase || !token) return { data: [], error: null };
+    return supabase.rpc('get_my_submissions', { p_token: token });
+}
+
+export async function updateMySubmission(id, token, payload) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase.rpc('update_my_submission', {
+        p_id: id,
+        p_token: token,
+        p_payload: payload,
+    });
+}
+
+export async function requestDeleteSubmission(id, token, reason) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase.rpc('request_delete_submission', {
+        p_id: id,
+        p_token: token,
+        p_reason: reason,
+    });
+}
+
 // --- Admin & Dynamic Store Apps ---
 export async function fetchPublishedApps() {
     if (!supabase) return [];

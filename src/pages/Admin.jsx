@@ -71,6 +71,23 @@ const isDirectWarn = (url = '', type = 'free') => {
     return '';
 };
 
+const subStatusMeta = (s) => {
+    const status = s.status || 'pending';
+    if (s.request_type === 'delete' && status === 'pending') {
+        return { label: 'طلب حذف', badge: 'bg-rose-500/20 text-rose-400 border border-rose-500/40' };
+    }
+    if (s.request_type === 'edit' && status === 'pending') {
+        return { label: 'طلب تعديل', badge: 'bg-amber-500/20 text-amber-400 border border-amber-500/40' };
+    }
+    if (status === 'approved') {
+        return { label: 'تمت الموافقة', badge: 'bg-em/15 text-em' };
+    }
+    if (status === 'rejected') {
+        return { label: 'مرفوض', badge: 'bg-rose-500/15 text-rose-400' };
+    }
+    return { label: 'جاري المراجعة', badge: 'bg-amber-500/15 text-amber-400' };
+};
+
 export default function Admin() {
     const [session, setSession] = useState(null);
     const [authLoading, setAuthLoading] = useState(true);
@@ -121,7 +138,18 @@ export default function Admin() {
     const logout = () => supabase?.auth.signOut();
 
     const startFromSub = (sub) => {
-        const guessed = cleanSlug(sub.app_name) || `app-${String(sub.id).slice(0, 6)}`;
+        const existingApp = appsList.find(
+            (a) => a.name === sub.app_name || a.slug === cleanSlug(sub.app_name)
+        );
+        const guessed =
+            existingApp?.slug ||
+            cleanSlug(sub.app_name) ||
+            `app-${String(sub.id).slice(0, 6)}`;
+        const shotsVal =
+            sub.shots_url && !sub.shots_url.includes('drive.google.com')
+                ? sub.shots_url
+                : '';
+
         setActiveSubId(sub.id);
         setForm({
             ...emptyApp,
@@ -132,14 +160,14 @@ export default function Admin() {
             version: sub.version || '1.0',
             size: sub.size || '',
             type: sub.app_type === 'code' ? 'code' : sub.app_type === 'web' ? 'web' : 'free',
-            summary: (sub.description || '').slice(0, 80),
+            summary: existingApp?.summary || (sub.description || '').slice(0, 80),
             description: sub.description || '',
-            icon: sub.icon_url || '',
+            icon: sub.icon_url || existingApp?.icon || '',
             apk_url: sub.apk_url || '',
-            package_name: '',
+            package_name: existingApp?.package_name || '',
             contact: sub.contact_url || '',
             video_url: sub.video_url || '',
-            screenshotsText: '',
+            screenshotsText: shotsVal,
         });
         setNote('راجع الروابط وعدّلها (ارفع APK/الفيديو على GitHub Releases) ثم اضغط نشر.');
         setTab('form');
@@ -210,7 +238,11 @@ export default function Admin() {
         }
 
         if (activeSubId) {
-            await adminUpdateSubmission(activeSubId, { status: 'approved' });
+            await adminUpdateSubmission(activeSubId, {
+                status: 'approved',
+                request_type: 'new',
+                admin_note: null,
+            });
             setActiveSubId(null);
         }
 
@@ -222,7 +254,34 @@ export default function Admin() {
     };
 
     const rejectSub = async (sub) => {
-        await adminUpdateSubmission(sub.id, { status: 'rejected' });
+        const reason = prompt('ملاحظة للمطوّر (اختياري — هتظهر له تحت حالة الطلب):', '') ?? '';
+        await adminUpdateSubmission(sub.id, {
+            status: 'rejected',
+            admin_note: reason.trim() || null,
+        });
+        loadAll();
+    };
+
+    const approveDeleteSub = async (sub) => {
+        if (!confirm(`الموافقة على حذف "${sub.app_name}" نهائيًا من المتجر ومن الطلبات؟`)) return;
+        const matched = appsList.find(
+            (a) => a.name === sub.app_name || a.slug === cleanSlug(sub.app_name)
+        );
+        if (matched) {
+            await adminDeleteApp(matched.slug);
+        }
+        await adminDeleteSubmission(sub.id);
+        setNote(`تم حذف «${sub.app_name}» بناءً على طلب المطوّر.`);
+        loadAll();
+    };
+
+    const cancelDeleteRequest = async (sub) => {
+        await adminUpdateSubmission(sub.id, {
+            status: 'approved',
+            request_type: 'new',
+            delete_reason: null,
+            admin_note: 'تم رفض طلب الحذف والإبقاء على التطبيق.',
+        });
         loadAll();
     };
 
@@ -325,18 +384,15 @@ export default function Admin() {
                     ) : (
                         subs.map((s) => {
                             const status = s.status || 'pending';
-                            const badge =
-                                status === 'approved'
-                                    ? 'bg-em/15 text-em'
-                                    : status === 'rejected'
-                                        ? 'bg-rose-500/15 text-rose-400'
-                                        : 'bg-amber-500/15 text-amber-400';
-                            const label =
-                                status === 'approved' ? 'تمت الموافقة' : status === 'rejected' ? 'مرفوض' : 'جاري المراجعة';
+                            const isDeleteReq = s.request_type === 'delete' && status === 'pending';
+                            const meta = subStatusMeta(s);
                             const waTarget = extractWaNumber(s.contact_url);
 
                             return (
-                                <article key={s.id} className="box space-y-3 p-4">
+                                <article
+                                    key={s.id}
+                                    className={`box space-y-3 p-4 ${isDeleteReq ? 'border-rose-500/40' : ''}`}
+                                >
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <div>
                                             <h3 className="font-bold">{s.app_name}</h3>
@@ -344,13 +400,28 @@ export default function Admin() {
                                                 {s.developer} • {s.category} • إصدار {s.version} • {s.size}
                                             </p>
                                         </div>
-                                        <span className={`rounded-md px-2 py-0.5 text-xs ${badge}`}>{label}</span>
+                                        <span className={`rounded-md px-2 py-0.5 text-xs ${meta.badge}`}>
+                                            {meta.label}
+                                        </span>
                                     </div>
+
+                                    {isDeleteReq && (
+                                        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">
+                                            <strong>سبب طلب الحذف:</strong> {s.delete_reason || 'لم يُكتب سبب.'}
+                                        </div>
+                                    )}
+
                                     <p className="text-sm text-mute">{s.description}</p>
+
                                     <div className="flex flex-wrap gap-3 text-xs">
                                         {s.apk_url && (
                                             <a href={s.apk_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cy underline">
-                                                ملف APK <ExternalLink size={12} />
+                                                ملف APK / Drive <ExternalLink size={12} />
+                                            </a>
+                                        )}
+                                        {s.icon_url && (
+                                            <a href={s.icon_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cy underline">
+                                                الأيقونة <ExternalLink size={12} />
                                             </a>
                                         )}
                                         {s.shots_url && (
@@ -369,30 +440,52 @@ export default function Admin() {
                                             </a>
                                         )}
                                     </div>
+
                                     <div className="flex flex-wrap gap-2 pt-1">
-                                        <button onClick={() => startFromSub(s)} className="btn py-1.5 text-xs">
-                                            <Check size={14} />
-                                            مراجعة ونشر
-                                        </button>
-                                        <a
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            href={wa(waTarget, `أهلاً بيك! تمت الموافقة على تطبيق ${s.app_name} ونشره في متجر تكنو بلس 🎉`)}
-                                            className="chip flex items-center gap-1 text-xs"
-                                        >
-                                            <MessageCircle size={13} />
-                                            إبلاغ بالموافقة
-                                        </a>
-                                        {status !== 'rejected' && (
-                                            <button onClick={() => rejectSub(s)} className="chip flex items-center gap-1 text-xs text-rose-400">
-                                                <X size={13} />
-                                                رفض
-                                            </button>
+                                        {isDeleteReq ? (
+                                            <>
+                                                <button
+                                                    onClick={() => approveDeleteSub(s)}
+                                                    className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-medium text-white"
+                                                >
+                                                    <Trash2 size={14} />
+                                                    الموافقة على الحذف النهائي
+                                                </button>
+                                                <button
+                                                    onClick={() => cancelDeleteRequest(s)}
+                                                    className="chip flex items-center gap-1 text-xs"
+                                                >
+                                                    <X size={13} />
+                                                    رفض طلب الحذف والإبقاء عليه
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <button onClick={() => startFromSub(s)} className="btn py-1.5 text-xs">
+                                                    <Check size={14} />
+                                                    {s.request_type === 'edit' ? 'مراجعة التعديل ونشره' : 'مراجعة ونشر'}
+                                                </button>
+                                                <a
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    href={wa(waTarget, `أهلاً بيك! تمت الموافقة على تطبيق ${s.app_name} ونشره في متجر تكنو بلس 🎉`)}
+                                                    className="chip flex items-center gap-1 text-xs"
+                                                >
+                                                    <MessageCircle size={13} />
+                                                    إبلاغ بالموافقة
+                                                </a>
+                                                {status !== 'rejected' && (
+                                                    <button onClick={() => rejectSub(s)} className="chip flex items-center gap-1 text-xs text-rose-400">
+                                                        <X size={13} />
+                                                        رفض
+                                                    </button>
+                                                )}
+                                                <button onClick={() => deleteSub(s)} className="chip flex items-center gap-1 text-xs text-mute">
+                                                    <Trash2 size={13} />
+                                                    حذف
+                                                </button>
+                                            </>
                                         )}
-                                        <button onClick={() => deleteSub(s)} className="chip flex items-center gap-1 text-xs text-mute">
-                                            <Trash2 size={13} />
-                                            حذف
-                                        </button>
                                     </div>
                                 </article>
                             );
