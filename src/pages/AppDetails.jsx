@@ -129,6 +129,7 @@ function Details({ app }) {
   const r = rating(app, remoteReviews);
   const hasVideo = Boolean(app.video && app.video.url);
   const shots = app.screenshots || [];
+  const videoThumb = app.video?.poster || shots[0]?.src || '';
 
   useEffect(() => {
     if (!editingId && !name && savedName) {
@@ -335,47 +336,74 @@ function Details({ app }) {
       </dl>
 
       <div>
-        {app.type === 'free' ? (
-          <button onClick={download} className="btn w-full sm:w-auto">
-            {hasUpdate ? (
-              <>
-                <RefreshCw size={18} />
-                تحديث متاح (إصدار {app.version})
-              </>
-            ) : isCurrentDownloaded ? (
-              <>
-                <CheckCircle2 size={18} />
-                تم التحميل — إعادة التحميل
-              </>
-            ) : (
-              <>
-                <Download size={18} />
-                تحميل مباشر APK
-              </>
-            )}
-          </button>
-        ) : app.type === 'web' ? (
-          <a
-            className="btn w-full sm:w-auto"
-            target="_blank"
-            rel="noreferrer"
-            href={app.apkUrl || '#'}
-          >
-            <ExternalLink size={18} />
-            افتح التطبيق الآن
-          </a>
-        ) : (
-          <a
-            className="btn w-full sm:w-auto"
-            target="_blank"
-            rel="noreferrer"
-            href={wa(STORE_WA, `مرحبًا، أريد كود تفعيل تطبيق ${app.name}`)}
-          >
-            <MessageCircle size={18} />
-            اطلب كود التفعيل على واتساب
-          </a>
-        )}
-        {app.type === 'free' && hasUpdate && (
+        <div className="flex flex-wrap gap-3">
+          {app.type === 'free' ? (
+            <button onClick={download} className="btn w-full sm:w-auto">
+              {hasUpdate ? (
+                <>
+                  <RefreshCw size={18} />
+                  تحديث متاح (إصدار {app.version})
+                </>
+              ) : isCurrentDownloaded ? (
+                <>
+                  <CheckCircle2 size={18} />
+                  تم التحميل — إعادة التحميل
+                </>
+              ) : (
+                <>
+                  <Download size={18} />
+                  تحميل مباشر APK
+                </>
+              )}
+            </button>
+          ) : app.type === 'web' ? (
+            <a
+              className="btn w-full sm:w-auto"
+              target="_blank"
+              rel="noreferrer"
+              href={app.apkUrl || '#'}
+            >
+              <ExternalLink size={18} />
+              افتح التطبيق الآن
+            </a>
+          ) : (
+            <>
+              {app.apkUrl && (
+                <button onClick={download} className="btn w-full sm:w-auto">
+                  {hasUpdate ? (
+                    <>
+                      <RefreshCw size={18} />
+                      تحديث متاح (إصدار {app.version})
+                    </>
+                  ) : isCurrentDownloaded ? (
+                    <>
+                      <CheckCircle2 size={18} />
+                      تم التحميل — إعادة التحميل
+                    </>
+                  ) : (
+                    <>
+                      <Download size={18} />
+                      تحميل مباشر APK
+                    </>
+                  )}
+                </button>
+              )}
+              <a
+                className={`${app.apkUrl
+                    ? 'chip chip-on inline-flex items-center justify-center gap-2 !px-5 !py-3'
+                    : 'btn'
+                  } w-full sm:w-auto`}
+                target="_blank"
+                rel="noreferrer"
+                href={wa(STORE_WA, `مرحبًا، أريد كود تفعيل تطبيق ${app.name}`)}
+              >
+                <MessageCircle size={18} />
+                اطلب كود التفعيل على واتساب
+              </a>
+            </>
+          )}
+        </div>
+        {(app.type === 'free' || (app.type === 'code' && app.apkUrl)) && hasUpdate && (
           <p className="mt-2 text-xs text-em">
             أنت حمّلت إصدار {downloadedVer} سابقاً — الإصدار الجديد {app.version} متاح الآن!
           </p>
@@ -398,9 +426,9 @@ function Details({ app }) {
               aria-label={`تشغيل فيديو: ${app.video.title || app.name}`}
               className="group relative aspect-[9/16] w-40 shrink-0 overflow-hidden rounded-xl border border-em/40 bg-panel"
             >
-              {app.video.poster ? (
+              {videoThumb ? (
                 <img
-                  src={app.video.poster}
+                  src={videoThumb}
                   alt={app.video.title || 'فيديو التطبيق'}
                   className="h-full w-full object-cover opacity-75 transition group-hover:scale-105 group-hover:opacity-90"
                 />
