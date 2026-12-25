@@ -9,6 +9,8 @@ import {
     ExternalLink,
     MessageCircle,
     Shield,
+    Star,
+    RefreshCw,
 } from 'lucide-react';
 import { categories, STORE_WA } from '../data/mockApps';
 import { wa } from '../lib/store';
@@ -17,9 +19,13 @@ import {
     adminFetchApps,
     adminSaveApp,
     adminDeleteApp,
+    adminSetFeaturedApp,
+    adminUpdateAppOrder,
     adminFetchSubmissions,
     adminUpdateSubmission,
     adminDeleteSubmission,
+    fetchStoreConfig,
+    adminSaveStoreConfig,
 } from '../lib/supabase';
 
 const cleanSlug = (value) =>
@@ -51,6 +57,16 @@ const emptyApp = {
     screenshotsText: '',
     published: true,
     updated: false,
+    is_featured: false,
+    sort_order: 100,
+};
+
+const defaultConfig = {
+    latest_version: '1.0',
+    latest_version_code: 1,
+    apk_url: 'https://github.com/ahmedmry547-crypto/techno-plus-apk/releases/download/store-v1.0/TechnoPlus.apk',
+    force_update: false,
+    release_notes: '',
 };
 
 const extractWaNumber = (url = '') => {
@@ -95,9 +111,11 @@ export default function Admin() {
     const [password, setPassword] = useState('');
     const [authErr, setAuthErr] = useState('');
 
-    const [tab, setTab] = useState('submissions'); // submissions | apps | form
+    const [tab, setTab] = useState('submissions'); // submissions | apps | form | store
     const [subs, setSubs] = useState([]);
     const [appsList, setAppsList] = useState([]);
+    const [orderDrafts, setOrderDrafts] = useState({});
+    const [storeCfg, setStoreCfg] = useState(defaultConfig);
     const [form, setForm] = useState(emptyApp);
     const [activeSubId, setActiveSubId] = useState(null);
     const [note, setNote] = useState('');
@@ -119,9 +137,27 @@ export default function Admin() {
     }, []);
 
     const loadAll = async () => {
-        const [s, a] = await Promise.all([adminFetchSubmissions(), adminFetchApps()]);
+        const [s, a, cfg] = await Promise.all([
+            adminFetchSubmissions(),
+            adminFetchApps(),
+            fetchStoreConfig(),
+        ]);
         setSubs(s);
         setAppsList(a);
+        const drafts = {};
+        a.forEach((item) => {
+            drafts[item.slug] = item.sort_order ?? 100;
+        });
+        setOrderDrafts(drafts);
+        if (cfg) {
+            setStoreCfg({
+                latest_version: cfg.latest_version || '1.0',
+                latest_version_code: Number(cfg.latest_version_code) || 1,
+                apk_url: cfg.apk_url || '',
+                force_update: Boolean(cfg.force_update),
+                release_notes: cfg.release_notes || '',
+            });
+        }
     };
 
     useEffect(() => {
@@ -168,6 +204,8 @@ export default function Admin() {
             contact: sub.contact_url || '',
             video_url: sub.video_url || '',
             screenshotsText: shotsVal,
+            is_featured: Boolean(existingApp?.is_featured),
+            sort_order: existingApp?.sort_order ?? 100,
         });
         setNote('راجع الروابط وعدّلها (ارفع APK/الفيديو على GitHub Releases) ثم اضغط نشر.');
         setTab('form');
@@ -189,6 +227,8 @@ export default function Admin() {
             video_poster: a.video_poster || '',
             video_title: a.video_title || '',
             screenshotsText: shots.join('\n'),
+            is_featured: Boolean(a.is_featured),
+            sort_order: a.sort_order ?? 100,
         });
         setNote('');
         setTab('form');
@@ -230,11 +270,17 @@ export default function Admin() {
             screenshots,
             published: Boolean(form.published),
             updated: Boolean(form.updated),
+            sort_order: Number(form.sort_order) || 100,
+            is_featured: Boolean(form.is_featured),
         });
 
         if (error) {
             setBusy(false);
             return setNote(`خطأ في الحفظ: ${error.message}`);
+        }
+
+        if (form.is_featured) {
+            await adminSetFeaturedApp(slug);
         }
 
         if (activeSubId) {
@@ -251,6 +297,39 @@ export default function Admin() {
         setForm(emptyApp);
         setNote('تم حفظ ونشر التطبيق بنجاح!');
         setTab('apps');
+    };
+
+    const handleSetFeatured = async (app) => {
+        setBusy(true);
+        const { error } = await adminSetFeaturedApp(app.slug);
+        setBusy(false);
+        if (error) return setNote(`خطأ: ${error.message}`);
+        setNote(`تم تعيين «${app.name}» كتطبيق مميّز في الرئيسية!`);
+        loadAll();
+    };
+
+    const handleSaveOrder = async (app) => {
+        const val = orderDrafts[app.slug] ?? 100;
+        const { error } = await adminUpdateAppOrder(app.slug, val);
+        if (error) return setNote(`خطأ: ${error.message}`);
+        setNote(`تم تحديث ترتيب «${app.name}» إلى ${val}.`);
+        loadAll();
+    };
+
+    const saveStoreConfig = async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setNote('');
+        const { error } = await adminSaveStoreConfig({
+            latest_version: storeCfg.latest_version.trim() || '1.0',
+            latest_version_code: Math.max(1, Number(storeCfg.latest_version_code) || 1),
+            apk_url: storeCfg.apk_url.trim(),
+            force_update: Boolean(storeCfg.force_update),
+            release_notes: storeCfg.release_notes.trim(),
+        });
+        setBusy(false);
+        if (error) return setNote(`خطأ في حفظ إعدادات المتجر: ${error.message}`);
+        setNote('تم حفظ إعدادات تحديث المتجر — هتسمّع فوراً عند كل المستخدمين!');
     };
 
     const rejectSub = async (sub) => {
@@ -372,6 +451,16 @@ export default function Admin() {
                 >
                     <Plus size={15} />
                     إضافة تطبيق
+                </button>
+                <button
+                    onClick={() => {
+                        setNote('');
+                        setTab('store');
+                    }}
+                    className={`chip flex items-center gap-1 ${tab === 'store' ? 'chip-on' : ''}`}
+                >
+                    <RefreshCw size={14} />
+                    تحديث المتجر
                 </button>
             </div>
 
@@ -496,13 +585,19 @@ export default function Admin() {
 
             {tab === 'apps' && (
                 <div className="space-y-3">
+                    <p className="text-xs text-mute">
+                        الترتيب تصاعدي: الرقم الأصغر يظهر الأول (مثلاً تطبيقاتك 1، 2، 3 وباقي التطبيقات 10، 20...).
+                    </p>
                     {appsList.length === 0 ? (
                         <p className="box p-8 text-center text-sm text-mute">
                             مفيش تطبيقات مضافة من الأدمن بعد. اضغط «إضافة تطبيق» للبدء.
                         </p>
                     ) : (
                         appsList.map((a) => (
-                            <article key={a.slug} className="box flex flex-wrap items-center justify-between gap-3 p-4">
+                            <article
+                                key={a.slug}
+                                className={`box flex flex-wrap items-center justify-between gap-3 p-4 ${a.is_featured ? 'border-em/50 bg-em/5' : ''}`}
+                            >
                                 <div className="flex items-center gap-3">
                                     {a.icon ? (
                                         <img src={a.icon} alt="" className="h-12 w-12 rounded-xl border border-line object-cover" />
@@ -512,8 +607,13 @@ export default function Admin() {
                                         </div>
                                     )}
                                     <div>
-                                        <h3 className="font-bold">
-                                            {a.name}{' '}
+                                        <h3 className="flex flex-wrap items-center gap-2 font-bold">
+                                            <span>{a.name}</span>
+                                            {a.is_featured && (
+                                                <span className="rounded-md bg-em/15 px-2 py-0.5 text-[11px] font-normal text-em">
+                                                    مميّز
+                                                </span>
+                                            )}
                                             {!a.published && <span className="text-xs text-rose-400">(مخفي)</span>}
                                         </h3>
                                         <p className="text-xs text-mute">
@@ -521,7 +621,40 @@ export default function Admin() {
                                         </p>
                                     </div>
                                 </div>
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <div className="flex items-center gap-1 rounded-xl border border-line bg-panel px-2 py-1">
+                                        <span className="text-[11px] text-mute">ترتيب</span>
+                                        <input
+                                            type="number"
+                                            className="w-14 bg-transparent text-center font-num text-xs outline-none"
+                                            value={orderDrafts[a.slug] ?? 100}
+                                            onChange={(e) =>
+                                                setOrderDrafts({ ...orderDrafts, [a.slug]: e.target.value })
+                                            }
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleSaveOrder(a);
+                                                }
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSaveOrder(a)}
+                                            className="rounded-md bg-em/15 px-1.5 py-0.5 text-[11px] text-em"
+                                            title="حفظ الترتيب"
+                                        >
+                                            حفظ
+                                        </button>
+                                    </div>
+                                    <button
+                                        disabled={busy || a.is_featured}
+                                        onClick={() => handleSetFeatured(a)}
+                                        className={`chip flex items-center gap-1 text-xs ${a.is_featured ? 'chip-on' : ''}`}
+                                    >
+                                        <Star size={13} fill={a.is_featured ? 'currentColor' : 'none'} />
+                                        {a.is_featured ? 'مميّز' : 'جعله مميّز'}
+                                    </button>
                                     <button onClick={() => startEditApp(a)} className="chip flex items-center gap-1 text-xs">
                                         <Pencil size={13} />
                                         تعديل
@@ -611,6 +744,16 @@ export default function Admin() {
                         </select>
                     </label>
                     <label className="text-sm">
+                        <span className="mb-1 block">الترتيب في المتجر (الأصغر يظهر الأول)</span>
+                        <input
+                            className="field"
+                            dir="ltr"
+                            type="number"
+                            value={form.sort_order}
+                            onChange={(e) => setForm({ ...form, sort_order: e.target.value })}
+                        />
+                    </label>
+                    <label className="text-sm">
                         <span className="mb-1 block">لون افتراضي للأيقونة</span>
                         <input
                             className="field h-10"
@@ -619,6 +762,32 @@ export default function Admin() {
                             onChange={(e) => setForm({ ...form, color: e.target.value })}
                         />
                     </label>
+                    <div className="flex flex-wrap items-center gap-4 text-sm sm:pt-6">
+                        <label className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={form.published}
+                                onChange={(e) => setForm({ ...form, published: e.target.checked })}
+                            />
+                            منشور
+                        </label>
+                        <label className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={form.updated}
+                                onChange={(e) => setForm({ ...form, updated: e.target.checked })}
+                            />
+                            شارة «محدّث»
+                        </label>
+                        <label className="flex items-center gap-2 text-em">
+                            <input
+                                type="checkbox"
+                                checked={form.is_featured}
+                                onChange={(e) => setForm({ ...form, is_featured: e.target.checked })}
+                            />
+                            تطبيق مميّز
+                        </label>
+                    </div>
                     <label className="text-sm sm:col-span-2">
                         <span className="mb-1 block">ملخص قصير للكارت</span>
                         <input
@@ -715,24 +884,73 @@ export default function Admin() {
                             onChange={(e) => setForm({ ...form, contact: e.target.value })}
                         />
                     </label>
-                    <label className="flex items-center gap-2 text-sm">
-                        <input
-                            type="checkbox"
-                            checked={form.published}
-                            onChange={(e) => setForm({ ...form, published: e.target.checked })}
-                        />
-                        منشور في المتجر
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                        <input
-                            type="checkbox"
-                            checked={form.updated}
-                            onChange={(e) => setForm({ ...form, updated: e.target.checked })}
-                        />
-                        إظهار شارة «محدّث»
-                    </label>
                     <button disabled={busy} className="btn sm:col-span-2 disabled:opacity-60">
                         {busy ? 'جاري الحفظ...' : 'حفظ ونشر التطبيق'}
+                    </button>
+                </form>
+            )}
+
+            {tab === 'store' && (
+                <form onSubmit={saveStoreConfig} className="box grid gap-4 p-5 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                        <h2 className="text-lg font-bold">إعدادات تحديث متجر تكنو بلس</h2>
+                        <p className="mt-1 text-xs text-mute">
+                            لما ترفع إصدار APK جديد للمتجر على GitHub Releases، ارفع رقم versionCode هنا عشان يظهر للمستخدمين إشعار التحديث جوه التطبيق.
+                        </p>
+                    </div>
+                    <label className="text-sm">
+                        <span className="mb-1 block">الإصدار الظاهر (مثال: 1.1)</span>
+                        <input
+                            className="field"
+                            dir="ltr"
+                            required
+                            value={storeCfg.latest_version}
+                            onChange={(e) => setStoreCfg({ ...storeCfg, latest_version: e.target.value })}
+                        />
+                    </label>
+                    <label className="text-sm">
+                        <span className="mb-1 block">رقم البناء الداخلي (versionCode)</span>
+                        <input
+                            className="field"
+                            dir="ltr"
+                            type="number"
+                            min={1}
+                            required
+                            value={storeCfg.latest_version_code}
+                            onChange={(e) => setStoreCfg({ ...storeCfg, latest_version_code: e.target.value })}
+                        />
+                    </label>
+                    <label className="text-sm sm:col-span-2">
+                        <span className="mb-1 block">رابط تحميل APK المتجر الجديد</span>
+                        <input
+                            className="field"
+                            dir="ltr"
+                            type="url"
+                            required
+                            value={storeCfg.apk_url}
+                            onChange={(e) => setStoreCfg({ ...storeCfg, apk_url: e.target.value })}
+                        />
+                    </label>
+                    <label className="text-sm sm:col-span-2">
+                        <span className="mb-1 block">ملاحظات التحديث (تظهر في النافذة المنبثقة)</span>
+                        <textarea
+                            className="field"
+                            rows={3}
+                            placeholder="إشعارات فورية + مشاركة التطبيقات + فتح الروابط داخل المتجر"
+                            value={storeCfg.release_notes}
+                            onChange={(e) => setStoreCfg({ ...storeCfg, release_notes: e.target.value })}
+                        />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                        <input
+                            type="checkbox"
+                            checked={storeCfg.force_update}
+                            onChange={(e) => setStoreCfg({ ...storeCfg, force_update: e.target.checked })}
+                        />
+                        تحديث إجباري (يمنع استخدام المتجر قبل التحديث)
+                    </label>
+                    <button disabled={busy} className="btn sm:col-span-2 disabled:opacity-60">
+                        {busy ? 'جاري الحفظ...' : 'حفظ إعدادات تحديث المتجر'}
                     </button>
                 </form>
             )}

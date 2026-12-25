@@ -14,6 +14,8 @@ import {
   ChevronLeft,
   Pencil,
   Trash2,
+  Share2,
+  Smartphone,
 } from 'lucide-react';
 import { STORE_WA } from '../data/mockApps';
 import { useLocal, rating, num, wa, getYouTubeEmbed } from '../lib/store';
@@ -23,10 +25,14 @@ import {
   createReview,
   editReview,
   removeReview,
+  fetchStoreConfig,
 } from '../lib/supabase';
 import { useStoreData, mapReview } from '../lib/stats';
 import { Icon, N, FavButton } from '../components/ui';
 import NotFound from './NotFound';
+
+const FALLBACK_STORE_APK =
+  'https://github.com/ahmedmry547-crypto/techno-plus-apk/releases/download/store-v1.0/TechnoPlus.apk';
 
 export default function Route() {
   const { slug } = useParams();
@@ -108,6 +114,16 @@ function Details({ app }) {
 
   const bridge = typeof window !== 'undefined' && window.TechnoStore ? window.TechnoStore : null;
   const [nativeVer, setNativeVer] = useState(null);
+  const [storeApkUrl, setStoreApkUrl] = useState(FALLBACK_STORE_APK);
+  const [showBrowserBanner, setShowBrowserBanner] = useState(!bridge);
+
+  useEffect(() => {
+    if (!bridge) {
+      fetchStoreConfig().then((cfg) => {
+        if (cfg?.apk_url) setStoreApkUrl(cfg.apk_url);
+      });
+    }
+  }, [bridge]);
 
   useEffect(() => {
     const checkInstalled = () => {
@@ -160,6 +176,35 @@ function Details({ app }) {
       setName(savedName);
     }
   }, [savedName, editingId]);
+
+  const shareApp = async () => {
+    const shareUrl = `${window.location.origin}/app/${app.slug}`;
+    const shareTitle = `${app.name} — متجر تكنو بلس`;
+    const shareText = `جرّب تطبيق «${app.name}» على متجر تكنو بلس:\n${shareUrl}`;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setNote('تم نسخ رابط التطبيق — شاركه مع أصحابك الآن!');
+    } catch {
+      setNote(`رابط التطبيق: ${shareUrl}`);
+    }
+  };
+
+  const openInStoreApp = () => {
+    const host = window.location.host;
+    const fallback = encodeURIComponent(storeApkUrl);
+    const intentUrl = `intent://${host}/app/${app.slug}#Intent;scheme=https;package=com.technoplus.store;S.browser_fallback_url=${fallback};end`;
+    location.assign(intentUrl);
+  };
 
   const openZoom = (idx) => {
     setZoomIdx(idx);
@@ -349,6 +394,43 @@ function Details({ app }) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
+      {showBrowserBanner && (
+        <div className="box flex flex-wrap items-center justify-between gap-3 border-em/40 bg-em/10 p-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-em/20 text-em">
+              <Smartphone size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold">افتح في متجر تكنو بلس</p>
+              <p className="text-xs text-mute">لتحديثات تلقائية وإشعارات بالتطبيقات الجديدة أول بأول.</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openInStoreApp}
+              className="btn !px-3.5 !py-2 text-xs"
+            >
+              فتح في المتجر
+            </button>
+            <a
+              href={storeApkUrl}
+              className="chip !py-2 text-xs"
+            >
+              تحميل المتجر
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowBrowserBanner(false)}
+              aria-label="إغلاق"
+              className="grid h-8 w-8 place-items-center rounded-lg text-mute hover:bg-panel"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
       <header className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-4">
           <button
@@ -379,7 +461,18 @@ function Details({ app }) {
             </p>
           </div>
         </div>
-        <FavButton slug={app.slug} className="h-11 w-11" />
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={shareApp}
+            aria-label="مشاركة التطبيق"
+            title="مشاركة التطبيق"
+            className="grid h-11 w-11 place-items-center rounded-full border border-line bg-panel text-mute transition hover:border-em/40 hover:text-em"
+          >
+            <Share2 size={18} />
+          </button>
+          <FavButton slug={app.slug} className="h-11 w-11" />
+        </div>
       </header>
 
       <dl className="box grid grid-cols-4 divide-x divide-x-reverse divide-line py-4 text-center">

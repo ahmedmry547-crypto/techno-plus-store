@@ -21,32 +21,40 @@ export const mapReview = (r) => ({
     isRemote: true,
 });
 
-const mapRemoteApp = (row) => ({
-    slug: row.slug,
-    name: row.name,
-    developer: row.developer || 'مطور مستقل',
-    category: row.category || 'أدوات',
-    version: row.version || '1.0',
-    size: row.size || '—',
-    type: row.type || 'free',
-    summary: row.summary || '',
-    description: row.description || '',
-    icon: row.icon || null,
-    color: row.color || '#10b981',
-    apkUrl: row.apk_url || '',
-    packageName: row.package_name || '',
-    contact: row.contact || '',
-    video: row.video_url
-        ? { url: row.video_url, poster: row.video_poster || '', title: row.video_title || row.name }
-        : null,
-    screenshots: Array.isArray(row.screenshots) ? row.screenshots : [],
-    changelog: Array.isArray(row.changelog) ? row.changelog : [],
-    verified: row.verified !== false,
-    updated: Boolean(row.updated),
-    downloads: Number(row.downloads) || 0,
-    dist: [0, 0, 0, 0, 0],
-    reviews: [],
-});
+const mapRemoteApp = (row) => {
+    const parsedOrder = row.sort_order === null || row.sort_order === undefined || row.sort_order === ''
+        ? 100
+        : Number(row.sort_order);
+
+    return {
+        slug: row.slug,
+        name: row.name,
+        developer: row.developer || 'مطور مستقل',
+        category: row.category || 'أدوات',
+        version: row.version || '1.0',
+        size: row.size || '—',
+        type: row.type || 'free',
+        summary: row.summary || '',
+        description: row.description || '',
+        icon: row.icon || null,
+        color: row.color || '#10b981',
+        apkUrl: row.apk_url || '',
+        packageName: row.package_name || '',
+        contact: row.contact || '',
+        video: row.video_url
+            ? { url: row.video_url, poster: row.video_poster || '', title: row.video_title || row.name }
+            : null,
+        screenshots: Array.isArray(row.screenshots) ? row.screenshots : [],
+        changelog: Array.isArray(row.changelog) ? row.changelog : [],
+        verified: row.verified !== false,
+        updated: Boolean(row.updated),
+        is_featured: Boolean(row.is_featured),
+        sort_order: Number.isFinite(parsedOrder) ? parsedOrder : 100,
+        downloads: Number(row.downloads) || 0,
+        dist: [0, 0, 0, 0, 0],
+        reviews: [],
+    };
+};
 
 export function StoreDataProvider({ children }) {
     const [stats, setStats] = useState({});

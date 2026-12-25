@@ -125,6 +125,26 @@ export async function requestDeleteSubmission(id, token, reason) {
     });
 }
 
+// --- Store Update Config ---
+export async function fetchStoreConfig() {
+    if (!supabase) return null;
+    const { data } = await supabase
+        .from('store_config')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+    return data || null;
+}
+
+export async function adminSaveStoreConfig(payload) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase
+        .from('store_config')
+        .upsert({ id: 1, ...payload, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+        .select()
+        .single();
+}
+
 // --- Admin & Dynamic Store Apps ---
 export async function fetchPublishedApps() {
     if (!supabase) return [];
@@ -132,6 +152,7 @@ export async function fetchPublishedApps() {
         .from('store_apps')
         .select('*')
         .eq('published', true)
+        .order('sort_order', { ascending: true })
         .order('created_at', { ascending: false });
     return data || [];
 }
@@ -141,6 +162,7 @@ export async function adminFetchApps() {
     const { data } = await supabase
         .from('store_apps')
         .select('*')
+        .order('sort_order', { ascending: true })
         .order('created_at', { ascending: false });
     return data || [];
 }
@@ -152,6 +174,27 @@ export async function adminSaveApp(payload) {
         .upsert({ ...payload, updated_at: new Date().toISOString() }, { onConflict: 'slug' })
         .select()
         .single();
+}
+
+export async function adminSetFeaturedApp(slug) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    const { error: resetErr } = await supabase
+        .from('store_apps')
+        .update({ is_featured: false })
+        .neq('slug', slug);
+    if (resetErr) return { error: resetErr };
+    return supabase
+        .from('store_apps')
+        .update({ is_featured: true, updated_at: new Date().toISOString() })
+        .eq('slug', slug);
+}
+
+export async function adminUpdateAppOrder(slug, sortOrder) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    return supabase
+        .from('store_apps')
+        .update({ sort_order: Number(sortOrder) || 100, updated_at: new Date().toISOString() })
+        .eq('slug', slug);
 }
 
 export async function adminDeleteApp(slug) {

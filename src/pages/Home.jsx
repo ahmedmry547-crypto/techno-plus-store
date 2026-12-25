@@ -6,12 +6,27 @@ import { wa } from '../lib/store';
 import { useStoreData } from '../lib/stats';
 import { AppGrid, Icon, Pills, Status } from '../components/ui';
 
+function getOrder(a) {
+  const val = a.sort_order ?? a.sortOrder;
+  return typeof val === 'number' && !Number.isNaN(val) ? val : 100;
+}
+
+function isFeaturedApp(a) {
+  return Boolean(a.is_featured ?? a.isFeatured);
+}
+
+function sortLiveApps(apps) {
+  return [...apps]
+    .filter((a) => a.type !== 'upcoming')
+    .sort((a, b) => getOrder(a) - getOrder(b));
+}
+
 export function Apps() {
   const { allApps } = useStoreData();
   const [p, setP] = useSearchParams();
   const cat = p.get('cat') || 'الكل';
   const q = (p.get('q') || '').trim().toLowerCase();
-  const liveApps = allApps.filter((a) => a.type !== 'upcoming');
+  const liveApps = sortLiveApps(allApps);
   const list = liveApps.filter(
     (a) =>
       (cat === 'الكل' || a.category === cat) &&
@@ -33,13 +48,13 @@ export function Apps() {
 export default function Home() {
   const { allApps } = useStoreData();
   const [cat, setCat] = useState('الكل');
-  const liveApps = allApps.filter((a) => a.type !== 'upcoming');
+  const liveApps = sortLiveApps(allApps);
   const dynamicUpcoming = allApps
     .filter((a) => a.type === 'upcoming')
     .map((a) => ({ name: a.name, note: a.summary || a.description, color: a.color }));
   const allUpcoming = [...dynamicUpcoming, ...upcoming];
 
-  const f = liveApps[0];
+  const f = liveApps.find(isFeaturedApp) || liveApps[0];
   const previewShots = f ? (f.screenshots || []).filter((s) => s.src).slice(0, 3) : [];
 
   return (
