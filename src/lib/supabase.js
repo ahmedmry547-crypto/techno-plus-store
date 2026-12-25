@@ -220,3 +220,18 @@ export async function adminDeleteSubmission(id) {
     if (!supabase) return { error: new Error('Supabase غير مهيأ') };
     return supabase.from('store_submissions').delete().eq('id', id);
 }
+
+// --- Push Notifications (FCM via Supabase Edge Function) ---
+export async function adminSendPush({ title, body, url }) {
+    if (!supabase) return { error: new Error('Supabase غير مهيأ') };
+    const { data, error } = await supabase.functions.invoke('bright-endpoint', {
+        body: {
+            title: String(title || '').trim(),
+            body: String(body || '').trim(),
+            ...(url ? { url: String(url) } : {}),
+        },
+    });
+    if (error) return { error };
+    if (data?.error) return { error: new Error(data.error) };
+    return { data, error: null };
+}

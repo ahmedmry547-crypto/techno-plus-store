@@ -11,6 +11,7 @@ import {
     Shield,
     Star,
     RefreshCw,
+    Bell,
 } from 'lucide-react';
 import { categories, STORE_WA } from '../data/mockApps';
 import { wa } from '../lib/store';
@@ -26,7 +27,10 @@ import {
     adminDeleteSubmission,
     fetchStoreConfig,
     adminSaveStoreConfig,
+    adminSendPush,
 } from '../lib/supabase';
+
+const STORE_BASE_URL = 'https://techno-plus-store-feuz.vercel.app';
 
 const cleanSlug = (value) =>
     String(value || '')
@@ -111,7 +115,7 @@ export default function Admin() {
     const [password, setPassword] = useState('');
     const [authErr, setAuthErr] = useState('');
 
-    const [tab, setTab] = useState('submissions'); // submissions | apps | form | store
+    const [tab, setTab] = useState('submissions'); // submissions | apps | form | store | push
     const [subs, setSubs] = useState([]);
     const [appsList, setAppsList] = useState([]);
     const [orderDrafts, setOrderDrafts] = useState({});
@@ -120,6 +124,12 @@ export default function Admin() {
     const [activeSubId, setActiveSubId] = useState(null);
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState(false);
+
+    const [notifyOnSave, setNotifyOnSave] = useState(true);
+    const [notifyOnStoreSave, setNotifyOnStoreSave] = useState(true);
+    const [pushTitle, setPushTitle] = useState('');
+    const [pushBody, setPushBody] = useState('');
+    const [pushUrl, setPushUrl] = useState('');
 
     useEffect(() => {
         if (!supabase) {
@@ -243,6 +253,10 @@ export default function Admin() {
         setBusy(true);
         setNote('');
 
+        const existed = appsList.some((a) => a.slug === slug);
+        const appName = form.name.trim();
+        const appVer = form.version.trim() || '1.0';
+
         const screenshots = form.screenshotsText
             .split('\n')
             .map((l) => l.trim())
@@ -251,10 +265,10 @@ export default function Admin() {
 
         const { error } = await adminSaveApp({
             slug,
-            name: form.name.trim(),
+            name: appName,
             developer: form.developer.trim() || 'مطور مستقل',
             category: form.category,
-            version: form.version.trim() || '1.0',
+            version: appVer,
             size: form.size.trim() || '—',
             type: form.type,
             summary: form.summary.trim(),
@@ -292,10 +306,25 @@ export default function Admin() {
             setActiveSubId(null);
         }
 
+        let pushMsg = '';
+        if (notifyOnSave && Boolean(form.published)) {
+            const isUpdate = existed || Boolean(form.updated);
+            const { error: pushErr } = await adminSendPush({
+                title: isUpdate ? `تحديث جديد لتطبيق ${appName}` : 'تطبيق جديد على متجر تكنو بلس!',
+                body: isUpdate
+                    ? `الإصدار ${appVer} متاح الآن — افتح المتجر للتحديث.`
+                    : `تم إضافة «${appName}» — افتح المتجر وجرّبه الآن.`,
+                url: `${STORE_BASE_URL}/app/${slug}`,
+            });
+            pushMsg = pushErr
+                ? ` (لكن فشل إرسال الإشعار: ${pushErr.message})`
+                : ' وتم إرسال الإشعار لكل المستخدمين!';
+        }
+
         await loadAll();
         setBusy(false);
         setForm(emptyApp);
-        setNote('تم حفظ ونشر التطبيق بنجاح!');
+        setNote(`تم حفظ ونشر التطبيق بنجاح!${pushMsg}`);
         setTab('apps');
     };
 
@@ -320,16 +349,56 @@ export default function Admin() {
         e.preventDefault();
         setBusy(true);
         setNote('');
+        const ver = storeCfg.latest_version.trim() || '1.0';
+        const notes = storeCfg.release_notes.trim();
+
         const { error } = await adminSaveStoreConfig({
-            latest_version: storeCfg.latest_version.trim() || '1.0',
+            latest_version: ver,
             latest_version_code: Math.max(1, Number(storeCfg.latest_version_code) || 1),
             apk_url: storeCfg.apk_url.trim(),
             force_update: Boolean(storeCfg.force_update),
-            release_notes: storeCfg.release_notes.trim(),
+            release_notes: notes,
+        });
+
+        if (error) {
+            setBusy(false);
+            return setNote(`خطأ في حفظ إعدادات المتجر: ${error.message}`);
+        }
+
+        let pushMsg = '';
+        if (notifyOnStoreSave) {
+            const { error: pushErr } = await adminSendPush({
+                title: `تحديث جديد لمتجر تكنو بلس v${ver}`,
+                body: notes || 'متاح الآن! افتح المتجر للتحديث.',
+                url: STORE_BASE_URL,
+            });
+            pushMsg = pushErr
+                ? ` (لكن فشل إرسال الإشعار: ${pushErr.message})`
+                : ' وتم إرسال الإشعار لكل المستخدمين!';
+        }
+
+        setBusy(false);
+        setNote(`تم حفظ إعدادات تحديث المتجر — هتسمّع فوراً عند كل المستخدمين!${pushMsg}`);
+    };
+
+    const sendCustomPush = async (e) => {
+        e.preventDefault();
+        if (!pushTitle.trim() || !pushBody.trim()) {
+            return setNote('اكتب العنوان ونص الإشعار الأول.');
+        }
+        setBusy(true);
+        setNote('');
+        const { error } = await adminSendPush({
+            title: pushTitle.trim(),
+            body: pushBody.trim(),
+            url: pushUrl.trim() || STORE_BASE_URL,
         });
         setBusy(false);
-        if (error) return setNote(`خطأ في حفظ إعدادات المتجر: ${error.message}`);
-        setNote('تم حفظ إعدادات تحديث المتجر — هتسمّع فوراً عند كل المستخدمين!');
+        if (error) return setNote(`فشل إرسال الإشعار: ${error.message}`);
+        setPushTitle('');
+        setPushBody('');
+        setPushUrl('');
+        setNote('تم إرسال الإشعار الفوري لكل المستخدمين بنجاح!');
     };
 
     const rejectSub = async (sub) => {
@@ -461,6 +530,16 @@ export default function Admin() {
                 >
                     <RefreshCw size={14} />
                     تحديث المتجر
+                </button>
+                <button
+                    onClick={() => {
+                        setNote('');
+                        setTab('push');
+                    }}
+                    className={`chip flex items-center gap-1 ${tab === 'push' ? 'chip-on' : ''}`}
+                >
+                    <Bell size={14} />
+                    إشعارات
                 </button>
             </div>
 
@@ -884,6 +963,14 @@ export default function Admin() {
                             onChange={(e) => setForm({ ...form, contact: e.target.value })}
                         />
                     </label>
+                    <label className="flex items-center gap-2 text-sm text-em sm:col-span-2">
+                        <input
+                            type="checkbox"
+                            checked={notifyOnSave}
+                            onChange={(e) => setNotifyOnSave(e.target.checked)}
+                        />
+                        إرسال إشعار فوري لكل المستخدمين عند الحفظ والنشر
+                    </label>
                     <button disabled={busy} className="btn sm:col-span-2 disabled:opacity-60">
                         {busy ? 'جاري الحفظ...' : 'حفظ ونشر التطبيق'}
                     </button>
@@ -949,8 +1036,63 @@ export default function Admin() {
                         />
                         تحديث إجباري (يمنع استخدام المتجر قبل التحديث)
                     </label>
+                    <label className="flex items-center gap-2 text-sm text-em sm:col-span-2">
+                        <input
+                            type="checkbox"
+                            checked={notifyOnStoreSave}
+                            onChange={(e) => setNotifyOnStoreSave(e.target.checked)}
+                        />
+                        إرسال إشعار فوري لكل المستخدمين عند حفظ التحديث
+                    </label>
                     <button disabled={busy} className="btn sm:col-span-2 disabled:opacity-60">
                         {busy ? 'جاري الحفظ...' : 'حفظ إعدادات تحديث المتجر'}
+                    </button>
+                </form>
+            )}
+
+            {tab === 'push' && (
+                <form onSubmit={sendCustomPush} className="box space-y-4 p-5">
+                    <div>
+                        <h2 className="text-lg font-bold">إرسال إشعار فوري للجميع</h2>
+                        <p className="mt-1 text-xs text-mute">
+                            يبعت الإشعار فوراً لكل مستخدمي التطبيق (حتى لو التطبيق مقفول) من غير ما تفتح Firebase.
+                        </p>
+                    </div>
+                    <label className="block text-sm">
+                        <span className="mb-1 block">عنوان الإشعار *</span>
+                        <input
+                            className="field"
+                            required
+                            placeholder="تطبيق جديد على متجر تكنو بلس!"
+                            value={pushTitle}
+                            onChange={(e) => setPushTitle(e.target.value)}
+                        />
+                    </label>
+                    <label className="block text-sm">
+                        <span className="mb-1 block">نص الإشعار *</span>
+                        <textarea
+                            className="field"
+                            rows={3}
+                            required
+                            placeholder="افتح المتجر الآن وشوف أحدث التطبيقات والتحديثات."
+                            value={pushBody}
+                            onChange={(e) => setPushBody(e.target.value)}
+                        />
+                    </label>
+                    <label className="block text-sm">
+                        <span className="mb-1 block">رابط يُفتح عند الضغط (اختياري)</span>
+                        <input
+                            className="field"
+                            dir="ltr"
+                            type="url"
+                            placeholder={`${STORE_BASE_URL}/app/my-app`}
+                            value={pushUrl}
+                            onChange={(e) => setPushUrl(e.target.value)}
+                        />
+                    </label>
+                    <button disabled={busy} className="btn w-full justify-center disabled:opacity-60">
+                        <Bell size={16} />
+                        {busy ? 'جاري الإرسال...' : 'إرسال الإشعار لكل المستخدمين الآن'}
                     </button>
                 </form>
             )}
