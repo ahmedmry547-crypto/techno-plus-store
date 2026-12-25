@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Download, X } from 'lucide-react';
+import { RefreshCw, Download, X, MessageCircle } from 'lucide-react';
 import { fetchStoreConfig } from '../lib/supabase';
 
 const STORE_PKG = 'com.technoplus.store';
@@ -29,6 +29,7 @@ function isNewerVersion(latest, current) {
 export default function StoreUpdateModal() {
     const [cfg, setCfg] = useState(null);
     const [currentVer, setCurrentVer] = useState(null);
+    const [isLegacyV1, setIsLegacyV1] = useState(false);
     const [dismissed, setDismissed] = useState(false);
     const [downloading, setDownloading] = useState(false);
 
@@ -57,6 +58,7 @@ export default function StoreUpdateModal() {
                 installedCode = null;
             }
 
+            const legacy = installedCode === null;
             const needsUpdate =
                 installedCode !== null
                     ? Number(data.latest_version_code) > installedCode
@@ -66,6 +68,7 @@ export default function StoreUpdateModal() {
 
             if (needsUpdate) {
                 setCurrentVer(installedVer);
+                setIsLegacyV1(legacy);
                 setCfg(data);
             }
         });
@@ -78,6 +81,11 @@ export default function StoreUpdateModal() {
     if (!cfg || (dismissed && !cfg.force_update)) return null;
 
     const handleUpdate = () => {
+        if (isLegacyV1) {
+            // النسخة القديمة 1.0: نفتح التحميل في المتصفح حتى يُحفظ في Downloads ولا يُحذف عند مسح التطبيق
+            window.open(cfg.apk_url, '_blank', 'noopener,noreferrer');
+            return;
+        }
         setDownloading(true);
         if (bridge && typeof bridge.downloadAndInstall === 'function') {
             bridge.downloadAndInstall(
@@ -91,6 +99,12 @@ export default function StoreUpdateModal() {
         }
     };
 
+    const shareOnWhatsApp = () => {
+        const msg = `تحديث متجر تكنو بلس (${cfg.latest_version})\n⚠️ يرجى حذف النسخة القديمة وتثبيت النسخة الجديدة:\n${cfg.apk_url}`;
+        const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+    };
+
     return (
         <div
             role="dialog"
@@ -98,7 +112,7 @@ export default function StoreUpdateModal() {
             className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
         >
             <div className="box relative w-full max-w-sm space-y-4 border-em/40 p-6 text-center">
-                {!cfg.force_update && (
+                {(!cfg.force_update || isLegacyV1) && (
                     <button
                         type="button"
                         onClick={() => setDismissed(true)}
@@ -121,13 +135,19 @@ export default function StoreUpdateModal() {
                     </p>
                 </div>
 
+                {isLegacyV1 && (
+                    <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-right text-xs leading-6 text-amber-300">
+                        يرجى تحميل الملف أولاً ثم حذف النسخة القديمة وتثبيت الجديدة من التنزيلات (مرة واحدة فقط — ولن تحتاج للحذف مرة أخرى أبداً).
+                    </p>
+                )}
+
                 {cfg.release_notes && (
                     <p className="rounded-xl border border-line bg-panel/70 p-3 text-right text-xs leading-6 text-mute">
                         {cfg.release_notes}
                     </p>
                 )}
 
-                {downloading && (
+                {downloading && !isLegacyV1 && (
                     <p className="text-xs text-cy">
                         جاري تحميل التحديث — ستفتح شاشة التثبيت تلقائياً فور الانتهاء...
                     </p>
@@ -140,10 +160,25 @@ export default function StoreUpdateModal() {
                         className="btn w-full justify-center"
                     >
                         <Download size={18} />
-                        {downloading ? 'إعادة تحميل التحديث' : 'تحديث الآن'}
+                        {isLegacyV1
+                            ? 'تحميل النسخة الجديدة'
+                            : downloading
+                                ? 'إعادة تحميل التحديث'
+                                : 'تحديث الآن'}
                     </button>
 
-                    {!cfg.force_update && (
+                    {isLegacyV1 && (
+                        <button
+                            type="button"
+                            onClick={shareOnWhatsApp}
+                            className="chip flex w-full items-center justify-center gap-1.5 py-2.5 text-xs text-em"
+                        >
+                            <MessageCircle size={15} />
+                            حفظ/مشاركة الرابط على واتساب
+                        </button>
+                    )}
+
+                    {(!cfg.force_update || isLegacyV1) && (
                         <button
                             type="button"
                             onClick={() => setDismissed(true)}

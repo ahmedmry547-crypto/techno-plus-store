@@ -182,6 +182,11 @@ function Details({ app }) {
     const shareTitle = `${app.name} — متجر تكنو بلس`;
     const shareText = `جرّب تطبيق «${app.name}» على متجر تكنو بلس:\n${shareUrl}`;
 
+    if (bridge && typeof bridge.shareText === 'function') {
+      bridge.shareText(shareTitle, shareText);
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
